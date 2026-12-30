@@ -12,6 +12,7 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
 import GLib from 'gi://GLib';
 import WebKit from 'gi://WebKit?version=6.0';
+import System from 'system';
 
 const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
 const APP_DIR = GLib.path_get_dirname(SCRIPT_PATH);
@@ -2292,6 +2293,34 @@ function handleMessage(raw, view) {
 }
 
 /* ------------------------------ 应用入口 ------------------------------ */
+
+// --smoke：打包 / CI 用，构造与正式窗口相同的对象（Adw.ToolbarView + WebKit.WebView）后立即退出，
+// 用来验证目标发行版的 GTK4 / libadwaita / WebKitGTK 6.0 是否齐备（需要 DISPLAY，配合 xvfb-run）。
+if (ARGV.includes('--smoke')) {
+  const smokeApp = new Adw.Application({ application_id: 'local.asrapp.AsrSmoke' });
+  smokeApp.connect('activate', () => {
+    const win = new Adw.ApplicationWindow({ application: smokeApp, title: 'smoke' });
+    const toolbar = new Adw.ToolbarView();
+    const header = new Adw.HeaderBar();
+    header.set_title_widget(new Adw.WindowTitle({ title: 'smoke' }));
+    toolbar.add_top_bar(header);
+    toolbar.set_content(new WebKit.WebView());
+    win.set_content(toolbar);
+    win.present();
+    if (!Gdk.Display.get_default()) throw new Error('no Gdk.Display');
+    print(
+      `smoke ok: gjs=${System.version} gtk=${Gtk.get_major_version()}.${Gtk.get_minor_version()}.${Gtk.get_micro_version()} ` +
+        `adw=${Adw.get_major_version()}.${Adw.get_minor_version()}.${Adw.get_micro_version()} ` +
+        `webkit=${WebKit.get_major_version()}.${WebKit.get_minor_version()}.${WebKit.get_micro_version()}`
+    );
+    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+      smokeApp.quit();
+      return GLib.SOURCE_REMOVE;
+    });
+  });
+  smokeApp.run([]);
+  System.exit(0);
+}
 
 const app = new Adw.Application({ application_id: 'local.asrapp.Asr' });
 

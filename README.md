@@ -141,7 +141,14 @@ asr/
 │   ├── i18n.js          # languages (中文 / English): tables + t() + static-copy translation
 │   └── overlay.js
 ├── asr.svg              # app icon
-├── asr.desktop          # desktop entry
+├── asr.desktop          # desktop entry (source checkout, uses %k)
+├── LICENSE              # GPL-3.0-or-later
+├── debian/              # .deb packaging (debhelper, Architecture: all)
+├── rpm/tux-asr.spec     # .rpm packaging (Fedora / openSUSE)
+├── PKGBUILD             # Arch package
+├── packaging/           # files shared by all packages (launcher wrapper, .desktop)
+├── scripts/             # check-versions.sh, smoke.js (used by CI)
+├── .github/workflows/   # CI: version check, .deb/.rpm/pkg.tar.zst, distro smoke matrix, release
 ├── docs/screenshots/    # Chinese screenshots (README.zh-CN.md)
 ├── docs/screenshots/en/ # English screenshots (this README)
 ├── docs/hero.png        # hero image for this README
@@ -150,7 +157,33 @@ asr/
 └── README.zh-CN.md      # 简体中文
 ```
 
-## Run
+## Install
+
+Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rpm**, **Arch package** and a plain tarball.
+
+```bash
+# Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
+sudo apt install ./tux-asr_0.1.0-1_all.deb
+
+# Fedora 39+ / openSUSE
+sudo dnf install ./tux-asr-0.1.0-1.fc44.noarch.rpm
+
+# Arch Linux
+sudo pacman -U tux-asr-0.1.0-1-any.pkg.tar.zst
+
+# Any other distro / no root
+tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
+```
+
+The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
+
+- **Depends**: `gjs` (≥ 1.72), GTK 4, WebKitGTK 6.0, libadwaita (≥ 1.4), `pw-record`, `wl-copy`, `curl`, `notify-send`. The package manager installs these for you.
+- **Recommends**: Docker (runs the ASR engine) and `ydotool` (injects text with Ctrl+V). Without them the app still starts: it falls back to clipboard-only copy.
+- **Minimum baseline**: Debian 13, Ubuntu 24.04, Fedora 39, current Arch. The single gate is `Adw.ToolbarView` → libadwaita 1.4; older releases such as Debian 12 (libadwaita 1.2) or Ubuntu 22.04 (no WebKitGTK 6.0) are not supported.
+- Every push to `main` builds all packages and smoke-tests the real app on `ubuntu:24.04`, `debian:trixie`, `fedora:latest` and `archlinux:latest`, so a distro that drifts fails CI by name. A `v*` tag publishes the packages to this repo's Releases.
+- The Docker image and the ASR models are **not** in the package: the UI builds the image and downloads the model on first use (CPU only, no GPU needed).
+
+## Run from source
 
 ```bash
 git clone git@github.com:tux-dot-fan/tux-asr.git
@@ -165,7 +198,7 @@ Dependencies (already present on the author's machine): `gjs`, `gir1.2-adw-1`, `
 `pw-record` (pipewire-bin), `curl`, `docker`, `wl-copy`, `ydotool` (with `ydotoold` running),
 `gsettings`, `notify-send`.
 
-## Install to the app menu
+## Install to the app menu (source checkout)
 
 ```bash
 ./install.sh              # installs ~/.local/share/applications/asr.desktop

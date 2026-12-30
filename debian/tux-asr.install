@@ -1,0 +1,9 @@
+asr.js usr/lib/tux-asr/
+launch.sh usr/lib/tux-asr/
+overlay-toggle.sh usr/lib/tux-asr/
+ui usr/lib/tux-asr/
+template/app.py usr/lib/tux-asr/template/
+template/Dockerfile usr/lib/tux-asr/template/
+asr.svg usr/share/icons/hicolor/scalable/apps/
+packaging/local.asrapp.Asr.desktop usr/share/applications/
+packaging/bin/tux-asr usr/bin/

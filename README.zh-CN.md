@@ -143,7 +143,14 @@ asr/
 │   ├── i18n.js          # 多语言（中文 / English）：文案表 + t() + 静态文案替换
 │   └── overlay.js
 ├── asr.svg              # 应用图标
-├── asr.desktop          # 桌面入口
+├── asr.desktop          # 桌面入口（源码方式，用 %k 自定位）
+├── LICENSE              # GPL-3.0-or-later
+├── debian/              # .deb 打包（debhelper，Architecture: all）
+├── rpm/tux-asr.spec     # .rpm 打包（Fedora / openSUSE）
+├── PKGBUILD             # Arch 包
+├── packaging/           # 三种包共用的文件（启动包装、.desktop）
+├── scripts/             # check-versions.sh、smoke.js（CI 用）
+├── .github/workflows/   # CI：版本校验、三种包构建、发行版冒烟矩阵、发 Release
 ├── docs/screenshots/    # 中文界面截图（README 用）
 ├── docs/screenshots/en/ # 英文界面截图
 ├── docs/hero.png        # README（English）顶部 hero 图
@@ -152,7 +159,33 @@ asr/
 └── README.zh-CN.md      # 简体中文（本文件）
 ```
 
-## 运行
+## 安装
+
+每个 Release 都有 CI 打好的包（不用自己编译）：**.deb**、**.rpm**、**Arch 包**，外加一个纯 tarball。
+
+```bash
+# Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
+sudo apt install ./tux-asr_0.1.0-1_all.deb
+
+# Fedora 39+ / openSUSE
+sudo dnf install ./tux-asr-0.1.0-1.fc44.noarch.rpm
+
+# Arch Linux
+sudo pacman -U tux-asr-0.1.0-1-any.pkg.tar.zst
+
+# 其它发行版 / 不想用 root
+tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
+```
+
+包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
+
+- **Depends**：`gjs`（≥ 1.72）、GTK 4、WebKitGTK 6.0、libadwaita（≥ 1.4）、`pw-record`、`wl-copy`、`curl`、`notify-send`，包管理器会自动装。
+- **Recommends**：Docker（跑识别引擎）和 `ydotool`（Ctrl+V 注入）。没有也能启动，会退化成只写剪贴板。
+- **最低版本**：Debian 13、Ubuntu 24.04、Fedora 39、当前 Arch。唯一卡点是 `Adw.ToolbarView` 需要 libadwaita 1.4；更老的系统（Debian 12 的 libadwaita 1.2、没有 WebKitGTK 6.0 的 Ubuntu 22.04）不支持。
+- 每次推 `main` 都会构建三种包，并在 `ubuntu:24.04`、`debian:trixie`、`fedora:latest`、`archlinux:latest` 容器里跑真实应用的冒烟测试；哪个发行版漂移了 CI 直接红并按名字报出来。打 `v*` tag 才会把包发到 Release。
+- Docker 镜像和识别模型**不进包**：首次使用时由界面构建镜像、下载模型（纯 CPU，不需要显卡）。
+
+## 从源码运行
 
 ```bash
 git clone git@github.com:tux-dot-fan/tux-asr.git
@@ -167,7 +200,7 @@ cd tux-asr
 `pw-record`（pipewire-bin）、`curl`、`docker`、`wl-copy`、`ydotool`（ydotoold 守护进程）、
 `gsettings`、`notify-send`。
 
-## 安装到应用菜单
+## 安装到应用菜单（源码方式）
 
 ```bash
 ./install.sh              # 安装到应用菜单（~/.local/share/applications/asr.desktop）

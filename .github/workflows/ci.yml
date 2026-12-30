@@ -1,0 +1,325 @@
+name: CI
+
+# Push to main / PR  : verify versions, build .deb/.rpm/pkg.tar.zst, smoke-test every supported
+#                      distro and install the .deb in a clean ubuntu:24.04 container (no release).
+# Push of a v* tag  : the same, plus create the GitHub Release with every package attached.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ---------------------------------------------------------------------
+  # 1. debian/changelog, rpm/tux-asr.spec and PKGBUILD must agree, and
+  #    agree with the git tag being released.
+  # ---------------------------------------------------------------------
+  version:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cross-check version files and tag
+        run: ./scripts/check-versions.sh "${GITHUB_REF_NAME}"
+
+  # ---------------------------------------------------------------------
+  # 2. Debian package (script-only, Architecture: all)
+  # ---------------------------------------------------------------------
+  build-deb:
+    name: Build .deb
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends debhelper
+
+      - name: Build .deb
+        run: |
+          dpkg-buildpackage -us -uc -b
+          mkdir -p dist
+          mv ../tux-asr_*.deb dist/
+          ls -l dist/
+
+      - name: Inspect .deb metadata
+        run: |
+          DEB=$(ls dist/*.deb | head -n1)
+          dpkg-deb -I "$DEB"
+          echo "--- fields ---"
+          dpkg-deb -f "$DEB" Package Version Architecture Depends Recommends
+          echo "--- contents ---"
+          dpkg-deb -c "$DEB" | awk '{print $1, $6}'
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: tux-asr-deb-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------
+  # 3. Install the built .deb into a clean ubuntu:24.04 and run the app's
+  #    --smoke path from the installed location (apt resolves Depends).
+  # ---------------------------------------------------------------------
+  install-deb:
+    name: Install .deb + smoke (ubuntu:24.04)
+    runs-on: ubuntu-latest
+    needs: build-deb
+    container:
+      image: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tux-asr-deb-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/
+
+      - name: apt install the .deb and smoke-test the installed app
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ./dist/tux-asr_*.deb xvfb
+          echo "--- installed files ---"
+          test -x /usr/bin/tux-asr
+          test -f /usr/lib/tux-asr/asr.js
+          test -f /usr/lib/tux-asr/ui/index.html
+          test -f /usr/lib/tux-asr/template/app.py
+          test -f /usr/share/applications/local.asrapp.Asr.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/asr.svg
+          grep -q '^Exec=/usr/bin/tux-asr' /usr/share/applications/local.asrapp.Asr.desktop
+          echo "--- smoke test (installed app) ---"
+          xvfb-run -a gjs -m /usr/lib/tux-asr/asr.js --smoke
+
+  # ---------------------------------------------------------------------
+  # 4. RPM package, built in a Fedora container (rpm-build is not on Ubuntu)
+  # ---------------------------------------------------------------------
+  build-rpm:
+    name: Build .rpm (fedora)
+    runs-on: ubuntu-latest
+    needs: version
+    container:
+      image: fedora:latest
+    steps:
+      - name: Install tooling
+        run: dnf -y install rpm-build git tar gzip
+
+      - uses: actions/checkout@v4
+
+      - name: Stage sources
+        run: |
+          set -euo pipefail
+          VER=$(sed -n 's/^Version:[[:space:]]*//p' rpm/tux-asr.spec)
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          git archive --format=tar.gz --prefix="tux-asr-$VER/" -o ~/rpmbuild/SOURCES/"tux-asr-$VER.tar.gz" HEAD
+          cp rpm/tux-asr.spec ~/rpmbuild/SPECS/
+          ls -l ~/rpmbuild/SOURCES ~/rpmbuild/SPECS
+
+      - name: Build .rpm
+        run: rpmbuild -ba ~/rpmbuild/SPECS/tux-asr.spec --nocheck
+
+      - name: Collect and inspect .rpm
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find ~/rpmbuild/RPMS -name "*.rpm" -exec cp {} dist/ \;
+          find ~/rpmbuild/SRPMS -name "*.rpm" -exec cp {} dist/ \;
+          RPM=$(ls dist/tux-asr-*.rpm | grep -v src | head -n1)
+          echo "Inspecting $RPM"
+          rpm -qpi "$RPM"
+          echo "--- files ---"
+          rpm -qpl "$RPM"
+          echo "--- requires ---"
+          rpm -qpR "$RPM"
+
+      - name: Upload .rpm
+        uses: actions/upload-artifact@v4
+        with:
+          name: tux-asr-rpm-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/*.rpm
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------
+  # 5. Arch package (PKGBUILD in the repo root). makepkg refuses to run as
+  #    root, so it runs as a builder user; -d skips dependency installation
+  #    because package() only copies files (deps are verified by the smoke job).
+  # ---------------------------------------------------------------------
+  build-arch:
+    name: Build Arch package (archlinux)
+    runs-on: ubuntu-latest
+    needs: version
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install tooling
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed git base-devel
+
+      - uses: actions/checkout@v4
+
+      - name: Build package with makepkg
+        run: |
+          set -euo pipefail
+          VER=$(sed -n 's/^pkgver=//p' PKGBUILD)
+          useradd -m builder
+          rm -rf /tmp/archbuild && mkdir -p /tmp/archbuild
+          git archive --format=tar.gz --prefix="tux-asr-$VER/" -o /tmp/archbuild/"tux-asr-$VER.tar.gz" HEAD
+          tar -xzf /tmp/archbuild/"tux-asr-$VER.tar.gz" -C /tmp/archbuild --strip-components=1
+          cp /tmp/archbuild/"tux-asr-$VER.tar.gz" /tmp/archbuild/   # makepkg reuses the local tarball
+          chown -R builder:builder /tmp/archbuild
+          su builder -c 'cd /tmp/archbuild && makepkg -d --noconfirm --nocolor'
+          mkdir -p dist
+          find /tmp/archbuild -maxdepth 1 -name "*.pkg.tar.zst" -exec cp {} dist/ \;
+          PKG=$(ls dist/*.pkg.tar.zst | head -n1)
+          echo "Inspecting $PKG"
+          pacman -Qip "$PKG"
+          echo "--- files ---"
+          pacman -Qlp "$PKG"
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: tux-asr-arch-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------
+  # 6. Version-drift guard: one container per supported distro installs the
+  #    runtime deps from that distro and runs the real app in --smoke mode.
+  #    A red job names the distro whose packages drifted.
+  # ---------------------------------------------------------------------
+  smoke:
+    name: Smoke (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - ubuntu:24.04
+          - debian:trixie
+          - fedora:latest
+          - archlinux:latest
+    container:
+      image: ${{ matrix.image }}
+    env:
+      WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+    steps:
+      - name: Install runtime deps from the distro and run --smoke
+        run: |
+          set -euo pipefail
+          if command -v apt-get >/dev/null; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              gjs gir1.2-gtk-4.0 gir1.2-webkit-6.0 gir1.2-adw-1 xvfb curl
+          elif command -v dnf >/dev/null; then
+            dnf -y -q install gjs gtk4 webkitgtk6.0 libadwaita xorg-x11-server-Xvfb curl
+          else
+            pacman -Sy --noconfirm --needed archlinux-keyring
+            pacman -Syu --noconfirm --needed gjs gtk4 webkitgtk-6.0 libadwaita xorg-server-xvfb curl
+          fi
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/asr.js" -o /tmp/asr.js
+          xvfb-run -a gjs -m /tmp/asr.js --smoke
+
+  # ---------------------------------------------------------------------
+  # 7. Release: only on a v* tag. Attach .deb, .rpm, Arch package, a plain
+  #    tarball (install.sh fallback) and SHA256SUMS.
+  # ---------------------------------------------------------------------
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-deb, install-deb, build-rpm, build-arch, smoke]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download .deb
+        uses: actions/download-artifact@v4
+        with:
+          name: tux-asr-deb-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/
+
+      - name: Download .rpm
+        uses: actions/download-artifact@v4
+        with:
+          name: tux-asr-rpm-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/
+
+      - name: Download Arch package
+        uses: actions/download-artifact@v4
+        with:
+          name: tux-asr-arch-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/
+
+      - name: Build source tarball (install.sh fallback)
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="tux-asr-$VER/" -o "dist/tux-asr-$VER.tar.gz" HEAD
+          ls -l dist/
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * | tee SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: tux-asr ${{ github.ref_name }}
+          body: |
+            ## Install
+
+            **Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS**
+            ```bash
+            sudo apt install ./tux-asr_*.deb
+            ```
+
+            **Fedora 39+ / openSUSE**
+            ```bash
+            sudo dnf install ./tux-asr-*.noarch.rpm
+            ```
+
+            **Arch Linux**
+            ```bash
+            sudo pacman -U tux-asr-*-any.pkg.tar.zst
+            ```
+
+            **Anything else (no root, or an unusual distro)**
+            ```bash
+            tar -xzf tux-asr-*.tar.gz && cd tux-asr-* && ./launch.sh
+            ./install.sh   # optional: add to the app menu
+            ```
+
+            The app needs `gjs` (>= 1.72), GTK 4, WebKitGTK 6.0, libadwaita (>= 1.4),
+            `pw-record`, `wl-copy`, `curl` and `notify-send`. Docker (to run the ASR engine)
+            and `ydotool` (to inject text with Ctrl+V) are recommended: the package manager
+            pulls them in as Recommends, or install them yourself.
+
+            After installing, open **ASR Voice Input** from your app menu (or run `tux-asr`),
+            then in *Shortcut / Overlay* press the register button to bind `<Super><Alt>a`.
+            The first *Install environment* builds the local Docker image and downloads the
+            selected model — everything runs on CPU, no GPU required.
+
+            See `SHA256SUMS` for checksums.
+          files: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.tar.gz
+            dist/SHA256SUMS

@@ -2,3 +2,20 @@ __pycache__/
 *.pyc
 *.part
 .DS_Store
+
+# build artifacts
+dist/
+*.deb
+*.rpm
+*.pkg.tar.zst
+*.buildinfo
+*.changes
+
+# debhelper state inside debian/
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/tmp/
+debian/tux-asr/
+debian/*.substvars
+debian/*.debhelper.log

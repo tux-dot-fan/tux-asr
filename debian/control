@@ -1,0 +1,37 @@
+Source: tux-asr
+Section: sound
+Priority: optional
+Maintainer: tux.fan <664543912@qq.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/tux-dot-fan/tux-asr
+Rules-Requires-Root: no
+
+Package: tux-asr
+Architecture: all
+Depends: ${misc:Depends},
+         gjs (>= 1.72),
+         gir1.2-gtk-4.0,
+         gir1.2-webkit-6.0,
+         gir1.2-adw-1 (>= 1.4),
+         pipewire-bin,
+         wl-clipboard,
+         curl,
+         libnotify-bin
+Recommends: docker.io | docker-ce,
+            ydotool
+Description: offline voice input method for Linux desktops
+ Press a global shortcut in any application, speak into the floating
+ overlay, and the recognised text is injected at the cursor (clipboard
+ plus a Ctrl+V sent through ydotool).
+ .
+ The main window manages a local sherpa-onnx ASR engine running in a
+ Docker container: pick between SenseVoiceSmall, Paraformer-zh and
+ Whisper small, download models with pause/resume, tune VAD parameters
+ and start or stop the service. Recognition never leaves the machine;
+ the interface covers an AI summary endpoint (OpenAI-compatible or a
+ local LLM) as well.
+ .
+ Built with GJS, GTK 4 and WebKitGTK 6.0. Requires libadwaita 1.4 or
+ newer (Adw.ToolbarView); Docker and ydotool are recommended rather
+ than required.

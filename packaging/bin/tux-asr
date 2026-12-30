@@ -1,0 +1,4 @@
+#!/bin/sh
+# Launcher installed by the native packages. The payload lives in /usr/lib/tux-asr
+# and launch.sh resolves its own directory, so the repo checkout still works unchanged.
+exec /usr/lib/tux-asr/launch.sh "$@"

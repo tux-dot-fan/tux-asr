@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ASR Voice Input
+Name[zh_CN]=ASR 语音输入法
+Comment=Offline voice input: press the shortcut, speak, text lands at your cursor
+Comment[zh_CN]=本地离线语音输入法：快捷键浮窗说话，识别结果直接注入输入框
+Exec=/usr/bin/tux-asr
+Icon=asr
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true
+StartupWMClass=local.asrapp.Asr

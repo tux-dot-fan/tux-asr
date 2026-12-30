@@ -1,0 +1,26 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	@true
+
+override_dh_auto_clean:
+	@true
+
+override_dh_auto_test:
+	@true
+
+override_dh_auto_install:
+	@true
+
+# template/__pycache__ may hold root-owned .pyc files from local runs; never part of the package.
+override_dh_clean:
+	dh_clean -X __pycache__
+
+override_dh_install:
+	dh_install
+
+override_dh_installdocs:
+	dh_installdocs README.md README.zh-CN.md
