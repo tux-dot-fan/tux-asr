@@ -376,7 +376,7 @@ function slugify(name) {
 }
 
 function defaultConfig() {
-  const dir = GLib.getenv('ASR_SERVICE_DIR') || '/home/dean/services/sherpa-asr';
+  const dir = GLib.getenv('ASR_SERVICE_DIR') || GLib.build_filenamev([APP_SERVICES_DIR, 'sherpa-asr']);
   return {
     active: 'sherpa-asr',
     shortcut: { binding: DEFAULT_BINDING },

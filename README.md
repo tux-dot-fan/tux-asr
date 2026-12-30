@@ -13,7 +13,7 @@
 - 启动 / 停止选中服务；每 2.5 秒刷新：状态、健康检查、CPU、内存、模型存储、镜像占用、磁盘剩余
 - 安装环境：确保选中模型（及共享 VAD）已下载 → 构建镜像 → 启动，构建输出实时显示在日志
 - 卸载环境：删除容器和镜像；添加的服务还会删实例目录并从列表移除（模型库保留，在「ASR 模型」中管理）
-- 默认服务 `/home/dean/services/sherpa-asr` 目录保留，可再次安装
+- 默认服务实例目录 `~/.local/share/asr-app/services/sherpa-asr`（可用 `ASR_SERVICE_DIR` 覆盖）
 
 ### ASR 模型
 - 模型库目录 `~/.local/share/asr-app/models/`，每个模型一个子目录；共享 `silero_vad.onnx`
@@ -125,7 +125,7 @@ cd tux-asr
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `ASR_SERVICE_DIR` | `/home/dean/services/sherpa-asr` | 默认（内置）服务的目录 |
+| `ASR_SERVICE_DIR` | `~/.local/share/asr-app/services/sherpa-asr` | 默认（内置）服务的目录 |
 | `ASR_SERVICE_URL` | `http://127.0.0.1:8100` | 默认服务的地址 |
 | `ASR_CONTAINER` / `ASR_IMAGE` | `sherpa-asr` / `sherpa-asr:local` | 默认服务的容器名 / 镜像名 |
 | `ASR_DOCKER` | `/usr/bin/docker` | docker 可执行文件路径 |
