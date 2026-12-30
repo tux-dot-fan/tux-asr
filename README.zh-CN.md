@@ -218,7 +218,7 @@ tar -xzf tux-asr-0.4.0.tar.gz && cd tux-asr-0.4.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **139 KB**（`tux-asr_0.4.0-1_all.deb`），`.rpm` 153 KB，Arch 包 143 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **140 KB**（`tux-asr_0.4.0-1_all.deb`），`.rpm` 153 KB，Arch 包 143 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
