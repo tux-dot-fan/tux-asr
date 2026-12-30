@@ -64,6 +64,8 @@ const els = {
   btnLlmUninstall: $('btn-llm-uninstall'),
   btnLlmUseAi: $('btn-llm-use-ai'),
   llmModelList: $('llm-model-list'),
+  historyList: $('history-list'),
+  btnHistoryClear: $('btn-history-clear'),
   toast: $('toast'),
 };
 
@@ -84,6 +86,7 @@ const ui = {
   progress: {},
   aiBusy: false,
   llm: null,
+  history: [],
   ai: {},
   expandedLlm: new Set(),
   llmSig: '',
@@ -664,6 +667,64 @@ function updateLlmUI() {
   });
 }
 
+/* ---------- 历史记录 ---------- */
+
+function fmtHistoryTime(ts) {
+  try {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch (e) {
+    return '';
+  }
+}
+
+function renderHistory() {
+  const list = Array.isArray(ui.history) ? ui.history : [];
+  els.historyList.textContent = '';
+  if (!list.length) {
+    const empty = document.createElement('p');
+    empty.className = 'hint history-empty';
+    empty.textContent = t('暂无历史记录，录音或浮窗输入后会自动保存到这里');
+    els.historyList.appendChild(empty);
+    return;
+  }
+  list.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'history-item';
+
+    const meta = document.createElement('div');
+    meta.className = 'history-meta';
+    const time = document.createElement('span');
+    time.textContent = fmtHistoryTime(item.ts);
+    const src = document.createElement('span');
+    src.className = 'history-src';
+    src.textContent = item.source === 'overlay' ? t('浮窗') : t('面板');
+    meta.append(time, src);
+
+    const text = document.createElement('div');
+    text.className = 'history-text';
+    text.textContent = item.text;
+
+    const actions = document.createElement('div');
+    actions.className = 'history-actions';
+    const btnCopy = document.createElement('button');
+    btnCopy.className = 'btn ghost';
+    btnCopy.textContent = t('复制');
+    btnCopy.dataset.action = 'copy';
+    btnCopy.dataset.index = String(idx);
+    const btnInject = document.createElement('button');
+    btnInject.className = 'btn primary';
+    btnInject.textContent = t('注入');
+    btnInject.dataset.action = 'inject';
+    btnInject.dataset.index = String(idx);
+    actions.append(btnCopy, btnInject);
+
+    row.append(meta, text, actions);
+    els.historyList.appendChild(row);
+  });
+}
+
 /* ---------- 状态更新 ---------- */
 
 function onStats(msg) {
@@ -672,6 +733,7 @@ function onStats(msg) {
   ui.models = Array.isArray(msg.models) ? msg.models : [];
   ui.vad = msg.vad || null;
   ui.llm = msg.llm || null;
+  ui.history = Array.isArray(msg.history) ? msg.history : [];
   ui.ai = msg.ai || {};
   ui.busy = new Set(Array.isArray(msg.busy) ? msg.busy : []);
   const active = ui.services.find((s) => s.active) || null;
@@ -725,6 +787,7 @@ function onStats(msg) {
   renderServices();
   renderModels();
   renderLlm();
+  renderHistory();
 
   const selectedModel = ui.models.find((m) => m.selected) || null;
   els.modelsHint.textContent = active
@@ -853,6 +916,10 @@ window.__asrNative = (msg) => {
     case 'final':
       onFinal(msg);
       break;
+    case 'history':
+      ui.history = Array.isArray(msg.items) ? msg.items : [];
+      renderHistory();
+      break;
     case 'toast':
       toast(msg.text);
       break;
@@ -960,6 +1027,35 @@ els.injectRestore.addEventListener('change', () => {
 
 els.autostart.addEventListener('change', () => {
   native('autostart:set', { enabled: els.autostart.checked });
+});
+
+els.historyList.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const item = (ui.history || [])[Number(btn.dataset.index)];
+  if (!item) return;
+  if (btn.dataset.action === 'copy') native('copy', { text: item.text });
+  else if (btn.dataset.action === 'inject') native('inject-text', { text: item.text });
+});
+
+let historyClearArmed = 0;
+els.btnHistoryClear.addEventListener('click', () => {
+  // 清空历史不可撤销：第一次点击变成确认态，4 秒内再点一次才真正清空
+  if (!historyClearArmed) {
+    els.btnHistoryClear.textContent = t('再点一次确认清空');
+    els.btnHistoryClear.classList.add('danger');
+    historyClearArmed = setTimeout(() => {
+      historyClearArmed = 0;
+      els.btnHistoryClear.textContent = t('清空历史');
+      els.btnHistoryClear.classList.remove('danger');
+    }, 4000);
+    return;
+  }
+  clearTimeout(historyClearArmed);
+  historyClearArmed = 0;
+  els.btnHistoryClear.textContent = t('清空历史');
+  els.btnHistoryClear.classList.remove('danger');
+  native('history:clear');
 });
 
 els.btnVadApply.addEventListener('click', () => {

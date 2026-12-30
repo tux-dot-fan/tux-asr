@@ -38,6 +38,10 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><path d="M12 18v4"></path><path d="M8 22h8"></path></svg>
           <span>语音输入</span>
         </button>
+        <button class="nav-item" data-panel="history" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+          <span>历史</span>
+        </button>
         <button class="nav-item" data-panel="ai" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10.7l-5.2 3.7L16.3 21 12 17.3 7.7 21l1.5-6.6L4 10.7l6.1-1.9z"></path></svg>
           <span>AI 总结</span>
@@ -298,6 +302,18 @@
             <span>注入后恢复原剪贴板内容（否则识别文本留在剪贴板里）</span>
           </label>
         </div>
+      </section>
+
+      <!-- 历史 -->
+      <section class="panel" id="panel-history" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>历史记录</h2>
+            <p class="panel-sub">最近 30 条转写结果（本地保存，最多 100 条），可重新复制或注入</p>
+          </div>
+          <button id="btn-history-clear" class="btn ghost" title="清空全部历史">清空历史</button>
+        </div>
+        <div id="history-list" class="history-list"></div>
       </section>
 
       <!-- 日志 -->

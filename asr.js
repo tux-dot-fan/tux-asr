@@ -50,6 +50,9 @@ const DEFAULT_BINDING = '<Super><Alt>a';
 const AI_CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'ai.json']);
 const AUTOSTART_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'autostart']);
 const AUTOSTART_FILE = GLib.build_filenamev([AUTOSTART_DIR, 'local.asrapp.Asr.desktop']);
+const HISTORY_FILE = GLib.build_filenamev([APP_DATA_DIR, 'history.jsonl']);
+const HISTORY_LIMIT = 100;
+const HISTORY_STATS_LIMIT = 30;
 const DEFAULT_AI_PROMPT = '请用简洁的中文总结下面这段语音转写内容，保留关键信息，只输出总结结果。';
 const DEFAULT_AI = {
   base_url: 'https://api.deepseek.com/v1',
@@ -489,6 +492,86 @@ function getActiveService() {
   const cfg = state.config;
   if (!cfg || !cfg.services.length) return null;
   return cfg.services.find(s => s.id === cfg.active) || cfg.services[0];
+}
+
+/* ---------- 转写历史（本地 JSONL） ---------- */
+
+let historyCache = null;
+
+function loadHistory() {
+  if (historyCache) return historyCache;
+  historyCache = [];
+  try {
+    if (GLib.file_test(HISTORY_FILE, GLib.FileTest.EXISTS)) {
+      const [ok, data] = GLib.file_get_contents(HISTORY_FILE);
+      if (ok && data) {
+        for (const line of new TextDecoder().decode(data).split('\n')) {
+          const t = line.trim();
+          if (!t) continue;
+          try {
+            const e = JSON.parse(t);
+            if (e && typeof e.text === 'string' && e.text) historyCache.push(e);
+          } catch (err) {
+            /* 跳过损坏的行 */
+          }
+        }
+      }
+    }
+  } catch (e) {
+    writeLog('history load error: ' + e.message);
+  }
+  return historyCache;
+}
+
+function saveHistory() {
+  try {
+    GLib.mkdir_with_parents(APP_DATA_DIR, 0o755);
+    const list = (historyCache || []).slice(-HISTORY_LIMIT);
+    historyCache = list;
+    const body = list.map(e => JSON.stringify(e)).join('\n') + (list.length ? '\n' : '');
+    // 原子写：先写临时文件再重命名
+    const tmp = HISTORY_FILE + '.tmp';
+    GLib.file_set_contents(tmp, body);
+    Gio.File.new_for_path(tmp).move(
+      Gio.File.new_for_path(HISTORY_FILE),
+      Gio.FileCopyFlags.OVERWRITE,
+      null,
+      null
+    );
+  } catch (e) {
+    logErr(e);
+  }
+}
+
+function historyForUI() {
+  return loadHistory().slice(-HISTORY_STATS_LIMIT).reverse();
+}
+
+function addHistory(text, meta = {}) {
+  const t = String(text || '').trim();
+  if (!t) return;
+  const list = loadHistory();
+  const last = list[list.length - 1];
+  if (last && last.text === t) {
+    last.ts = Date.now();
+    saveHistory();
+  } else {
+    list.push({
+      ts: Date.now(),
+      text: t,
+      source: meta.source || 'panel',
+      duration: meta.duration || 0,
+    });
+    saveHistory();
+  }
+  sendToUI({ type: 'history', items: historyForUI() });
+}
+
+function clearHistory() {
+  historyCache = [];
+  saveHistory();
+  sendToUI({ type: 'history', items: [] });
+  sendToUI({ type: 'toast', text: '历史已清空' });
 }
 
 /* ---------- 模型库 ---------- */
@@ -1368,6 +1451,7 @@ async function refreshStats() {
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
       autostart: { enabled: autostartEnabled() },
+      history: historyForUI(),
       busy: [...state.busy],
     });
   } finally {
@@ -2045,6 +2129,12 @@ async function stopRecordingInner() {
     if (!data || token !== state.session) return '';
     const text = data.text || '';
     state.lastText = text;
+    if (text) {
+      addHistory(text, {
+        source: state.overlay && state.overlay.visible ? 'overlay' : 'panel',
+        duration: data.duration || 0,
+      });
+    }
     if (text) await setClipboard(text);
     state.transcribing = false;
     sendToUI({
@@ -2429,6 +2519,12 @@ function handleMessage(raw, view) {
       break;
     case 'inject:set':
       setInjectOptions(msg).catch(logErr);
+      break;
+    case 'history:clear':
+      clearHistory();
+      break;
+    case 'inject-text':
+      injectText(String(msg.text ?? '')).catch(logErr);
       break;
     case 'autostart:set':
       if (setAutostart(Boolean(msg.enabled))) {

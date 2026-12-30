@@ -164,9 +164,17 @@ html[lang="en"] .status-pill {
   border-color: color-mix(in srgb, var(--primary) 24%, transparent);
 }
 
+.nav {
+  flex: 1;
+  min-height: 0;
+}
+
 .nav-quit {
-  margin-top: 6px;
+  margin-top: auto;
   color: var(--muted);
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding-top: 10px;
 }
 
 .nav-quit:hover {
@@ -940,4 +948,51 @@ textarea.ai-prompt {
   max-height: 240px;
   font-size: 14px;
   line-height: 1.65;
+}
+
+/* 历史记录 */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.history-src {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.history-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+}
+
+.history-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.history-empty {
+  margin: 8px 2px;
 }
