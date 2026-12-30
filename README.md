@@ -208,7 +208,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~140 KB package is an advantage
 
-The `.deb` is **137 KB** (`tux-asr_0.3.2-1_all.deb`), the `.rpm` 151 KB, the Arch package 141 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **139 KB** (`tux-asr_0.3.2-1_all.deb`), the `.rpm` 153 KB, the Arch package 143 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
