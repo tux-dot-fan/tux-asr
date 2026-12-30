@@ -164,6 +164,15 @@ html[lang="en"] .status-pill {
   border-color: color-mix(in srgb, var(--primary) 24%, transparent);
 }
 
+.nav-quit {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.nav-quit:hover {
+  color: #f06469;
+}
+
 .nav-item svg {
   flex: none;
 }

@@ -886,6 +886,11 @@ window.__asrNative = (msg) => {
 els.nav.addEventListener('click', (e) => {
   const btn = e.target.closest('.nav-item');
   if (!btn) return;
+  if (btn.dataset.action === 'quit') {
+    native('quit-app');
+    return;
+  }
+  if (!btn.dataset.panel) return;
   showPanel(btn.dataset.panel);
 });
 

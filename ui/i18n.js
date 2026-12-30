@@ -88,6 +88,8 @@ const I18N_STRINGS = {
     '暂停': 'Pause',
     '继续': 'Resume',
     '取消': 'Cancel',
+    '退出': 'Quit',
+    '退出应用': 'Quit application',
     '已暂停': 'paused',
     '用于：{list}': 'used by: {list}',
     '当前服务「{name}」使用模型：{model}。勾选其它已下载模型即可切换（服务会自动重启）': 'Service "{name}" is using: {model}. Check another downloaded model to switch (the service restarts automatically)',

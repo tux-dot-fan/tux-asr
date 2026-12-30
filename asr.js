@@ -40,6 +40,8 @@ const MAX_PARTIAL_SECONDS = 45;
 const STATS_INTERVAL_MS = 2500;
 const DISABLE_INJECT = GLib.getenv('ASR_DISABLE_INJECT') === '1';
 const START_OVERLAY = GLib.getenv('ASR_START_OVERLAY') === '1' || ARGV.includes('--overlay');
+// --hidden：开机自启 / 后台常驻，不显示主窗口，只保留快捷键（D-Bus）监听
+const HIDDEN = ARGV.includes('--hidden');
 const OVERLAY_TOGGLE_SH = GLib.build_filenamev([APP_DIR, 'overlay-toggle.sh']);
 const SHORTCUT_SCHEMA = 'org.gnome.settings-daemon.plugins.media-keys';
 const SHORTCUT_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/asr-overlay/';
@@ -1075,6 +1077,8 @@ const state = {
   recordingService: null,
   lastText: '',
   stopPromise: null,
+  quitting: false,
+  backgroundHintShown: false,
   controlExport: null,
   overlayClosing: false,
   ai: null,
@@ -2103,6 +2107,22 @@ function showOverlay() {
   if (!state.recording && !state.transcribing && state.serviceRunning) startRecording();
 }
 
+/**
+ * 冷启动路径（快捷键拉起应用）：先探测服务健康并立刻开始录音，再显示浮窗。
+ * 这样用户按完快捷键马上开口也不会丢掉开头那两秒（以前要等主界面 WebView 加载 1.2s）。
+ */
+async function quickStartOverlay() {
+  writeLog('quickStartOverlay');
+  const svc = getActiveService();
+  if (svc && !state.serviceRunning) {
+    const h = await runCommand(['curl', '-s', '--max-time', '1', `${svc.url}/health`]);
+    const j = h.exitCode === 0 ? parseJson(h.stdout) : null;
+    state.serviceRunning = Boolean(j && j.status === 'ok');
+  }
+  if (!state.recording && !state.transcribing && state.serviceRunning) startRecording();
+  showOverlay();
+}
+
 function hideOverlay() {
   if (state.overlay) {
     state.overlay.hide();
@@ -2362,6 +2382,10 @@ function handleMessage(raw, view) {
     case 'overlay-cancel':
       cancelOverlay();
       break;
+    case 'quit-app':
+      state.quitting = true;
+      app.quit();
+      break;
     case 'inject:set':
       setInjectOptions(msg).catch(logErr);
       break;
@@ -2413,12 +2437,7 @@ app.connect('activate', () => {
 
   if (state.window) {
     state.window.present();
-    if (START_OVERLAY) {
-      GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
-        showOverlay();
-        return GLib.SOURCE_REMOVE;
-      });
-    }
+    if (START_OVERLAY) showOverlay();
     return;
   }
 
@@ -2440,14 +2459,16 @@ app.connect('activate', () => {
   registerBridge(webview);
 
   win.connect('close-request', () => {
-    cancelRecording();
-    if (state.statsTimer) {
-      GLib.source_remove(state.statsTimer);
-      state.statsTimer = 0;
-    }
+    if (state.quitting) return false;
+    // 关窗只是隐藏：快捷键和后台转写继续可用（退出请用侧栏「退出」或注销）
+    if (state.recording || state.transcribing) cancelRecording();
     hideOverlay();
-    app.quit();
-    return false;
+    win.hide();
+    if (!state.backgroundHintShown) {
+      state.backgroundHintShown = true;
+      notify('ASR 语音输入法', '仍在后台运行，快捷键可继续使用');
+    }
+    return true;
   });
 
   // 标题栏：Adw.ApplicationWindow 默认没有标题栏，需要自己加 HeaderBar
@@ -2462,15 +2483,10 @@ app.connect('activate', () => {
   toolbar.set_content(webview);
 
   win.set_content(toolbar);
-  if (!START_OVERLAY) win.present();
+  if (!START_OVERLAY && !HIDDEN) win.present();
   webview.load_uri(UI_URI);
 
-  if (START_OVERLAY) {
-    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
-      showOverlay();
-      return GLib.SOURCE_REMOVE;
-    });
-  }
+  if (START_OVERLAY) quickStartOverlay().catch(logErr);
 });
 
 app.connect('shutdown', () => {
