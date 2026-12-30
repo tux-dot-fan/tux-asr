@@ -198,6 +198,17 @@
             </div>
           </div>
         </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>替换词典</h3>
+            <span class="hint" style="margin:0">每行一条「识别结果 =&gt; 想要的内容」，用于纠正人名、术语、产品名</span>
+          </div>
+          <textarea id="replacements" class="ai-prompt" spellcheck="false" placeholder="例如：&#10;sherpa =&gt; Sherpa&#10;qwen3 =&gt; Qwen3"></textarea>
+          <div class="btn-row" style="margin-top:10px">
+            <button id="btn-replacements-save" class="btn primary">保存词典</button>
+            <span class="hint" id="replacements-status" style="margin:0">未设置</span>
+          </div>
+        </div>
       </section>
 
       <!-- AI 总结 -->

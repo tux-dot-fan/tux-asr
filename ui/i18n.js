@@ -93,6 +93,11 @@ const I18N_STRINGS = {
     '历史记录': 'History',
     '最近 30 条转写结果（本地保存，最多 100 条），可重新复制或注入': 'The last 30 transcripts (kept locally, up to 100), copy or inject them again',
     '清空历史': 'Clear history',
+    '替换词典': 'Replacement dictionary',
+    '每行一条「识别结果 => 想要的内容」，用于纠正人名、术语、产品名': 'One rule per line: "recognised text => what you want", for fix-ups like names, jargon and product names',
+    '保存词典': 'Save dictionary',
+    '已保存 {n} 条': '{n} rules saved',
+    '未设置': 'Not set',
     '再点一次确认清空': 'Click again to confirm',
     '清空全部历史': 'Clear the whole history',
     '复制': 'Copy',
@@ -295,6 +300,7 @@ const I18N_BACKEND_PATTERNS = {
     [/^端口 (\d+) 已被其他服务占用$/s, 'Port $1 is already used by another service'],
     [/^已添加服务「(.+)」，请点击「安装环境」$/s, 'Service "$1" added — click "Install environment"'],
     [/^快捷键已注册：(.+)$/s, 'Shortcut registered: $1'],
+    [/^替换词典已保存（(\d+) 条）$/s, 'Replacement dictionary saved ($1 rules)'],
   ],
 };
 

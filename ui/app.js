@@ -66,6 +66,9 @@ const els = {
   llmModelList: $('llm-model-list'),
   historyList: $('history-list'),
   btnHistoryClear: $('btn-history-clear'),
+  replacements: $('replacements'),
+  btnReplacementsSave: $('btn-replacements-save'),
+  replacementsStatus: $('replacements-status'),
   toast: $('toast'),
 };
 
@@ -771,6 +774,14 @@ function onStats(msg) {
   if (msg.autostart && document.activeElement !== els.autostart) {
     els.autostart.checked = Boolean(msg.autostart.enabled);
   }
+  if (msg.replacementsText !== undefined && document.activeElement !== els.replacements) {
+    els.replacements.value = msg.replacementsText;
+  }
+  if (msg.replacementsCount !== undefined) {
+    els.replacementsStatus.textContent = msg.replacementsCount
+      ? t('已保存 {n} 条', { n: msg.replacementsCount })
+      : t('未设置');
+  }
 
   if (msg.shortcut) {
     ui.shortcutInstalled = Boolean(msg.shortcut.installed);
@@ -1039,6 +1050,10 @@ els.historyList.addEventListener('click', (e) => {
 });
 
 let historyClearArmed = 0;
+els.btnReplacementsSave.addEventListener('click', () => {
+  native('replacements:save', { text: els.replacements.value });
+});
+
 els.btnHistoryClear.addEventListener('click', () => {
   // 清空历史不可撤销：第一次点击变成确认态，4 秒内再点一次才真正清空
   if (!historyClearArmed) {

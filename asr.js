@@ -389,6 +389,7 @@ function defaultConfig() {
     active: 'sherpa-asr',
     shortcut: { binding: DEFAULT_BINDING },
     inject: { restoreClipboard: true },
+    replacements: [],
     vad: { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
     llm: { model: 'qwen3-0.6b' },
     services: [
@@ -421,6 +422,7 @@ function loadConfig() {
             obj.vad || {}
           );
           obj.inject = Object.assign({ restoreClipboard: true }, obj.inject || {});
+          if (!Array.isArray(obj.replacements)) obj.replacements = [];
           obj.llm = Object.assign({ model: 'qwen3-0.6b' }, obj.llm || {});
           for (const s of obj.services) {
             if (!s.model) s.model = 'sense-voice';
@@ -492,6 +494,44 @@ function getActiveService() {
   const cfg = state.config;
   if (!cfg || !cfg.services.length) return null;
   return cfg.services.find(s => s.id === cfg.active) || cfg.services[0];
+}
+
+/* ---------- 替换词典（把识别结果里的错词替换成正确写法） ---------- */
+
+function parseReplacementLines(text) {
+  const rules = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    let idx = -1;
+    let sepLen = 1;
+    for (const sep of ['=>', '->', '＝>', '→']) {
+      const i = line.indexOf(sep);
+      if (i >= 0 && (idx < 0 || i < idx)) {
+        idx = i;
+        sepLen = sep.length;
+      }
+    }
+    if (idx < 0) continue;
+    const from = line.slice(0, idx).trim();
+    const to = line.slice(idx + sepLen).trim();
+    if (from) rules.push({ from, to });
+  }
+  return rules;
+}
+
+function replacementsToText(rules) {
+  return (rules || []).map(r => `${r.from} => ${r.to}`).join('\n');
+}
+
+function applyReplacements(text) {
+  const rules = (state.config && state.config.replacements) || [];
+  let out = String(text || '');
+  for (const r of rules) {
+    if (!r || !r.from) continue;
+    out = out.split(r.from).join(r.to ?? '');
+  }
+  return out;
 }
 
 /* ---------- 转写历史（本地 JSONL） ---------- */
@@ -1452,6 +1492,8 @@ async function refreshStats() {
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
       autostart: { enabled: autostartEnabled() },
       history: historyForUI(),
+      replacementsText: replacementsToText(cfg.replacements),
+      replacementsCount: (cfg.replacements || []).length,
       busy: [...state.busy],
     });
   } finally {
@@ -2009,6 +2051,7 @@ async function transcribeCurrent(token, { maxSeconds } = {}) {
   if (!data || typeof data.text !== 'string') {
     throw new Error('ASR 返回无效：' + (r.stderr || r.stdout || '').trim().slice(0, 200));
   }
+  data.text = applyReplacements(data.text);
   return data;
 }
 
@@ -2356,6 +2399,14 @@ function setupControl() {
   }
 }
 
+function saveReplacements(text) {
+  if (!state.config) return;
+  const rules = parseReplacementLines(text);
+  state.config.replacements = rules;
+  saveConfig();
+  sendToUI({ type: 'toast', text: `替换词典已保存（${rules.length} 条）` });
+}
+
 async function setInjectOptions(msg) {
   if (!state.config) return;
   state.config.inject = Object.assign({ restoreClipboard: true }, state.config.inject || {});
@@ -2522,6 +2573,10 @@ function handleMessage(raw, view) {
       break;
     case 'history:clear':
       clearHistory();
+      break;
+    case 'replacements:save':
+      saveReplacements(msg.text);
+      refreshStats().catch(logErr);
       break;
     case 'inject-text':
       injectText(String(msg.text ?? '')).catch(logErr);
