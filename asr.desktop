@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=ASR 语音助手
-Comment=本地 sherpa-onnx 语音识别：服务管理 + 录音转写
+Name=ASR 语音输入法
+Comment=本地离线语音输入法：快捷键浮窗说话，识别结果直接注入输入框
 Exec=sh -c 'exec "$(dirname "$1")/launch.sh"' sh %k
 Icon=asr
 Terminal=false

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S gjs -m
-// ASR 语音助手 —— GJS + GTK4 + WebKitGTK 6.0
+// ASR 语音输入法 —— GJS + GTK4 + WebKitGTK 6.0
 // 功能：
 //   1. 多 ASR 服务管理：选择/添加/启动/停止/环境安装与卸载，CPU / 内存 / 存储统计
 //   2. 录音并实时识别（录音过程中周期性把已录音频送去识别），停止后自动复制文本，可编辑后再复制
@@ -1115,7 +1115,7 @@ async function setClipboard(text) {
 
 function notify(title, body) {
   runCommand([
-    'notify-send', '-a', 'ASR 语音助手', '-i', GLib.build_filenamev([APP_DIR, 'asr.svg']), title, body,
+    'notify-send', '-a', 'ASR 语音输入法', '-i', GLib.build_filenamev([APP_DIR, 'asr.svg']), title, body,
   ]).catch(logErr);
 }
 
@@ -2080,15 +2080,15 @@ async function injectText(text) {
   writeLog(`injectText len=${text.length} disableInject=${DISABLE_INJECT}`);
   await setClipboard(text);
   if (DISABLE_INJECT) {
-    notify('ASR 语音助手', '已复制到剪贴板（注入已禁用）');
+    notify('ASR 语音输入法', '已复制到剪贴板（注入已禁用）');
     return;
   }
   // 给窗口管理器一点时间把焦点还给之前的窗口
   await sleep(180);
   const r = await runCommand(['ydotool', 'key', '29:1', '47:1', '47:0', '29:0']);
   writeLog(`ydotool exit=${r.exitCode}`);
-  if (r.exitCode === 0) notify('ASR 语音助手', '已注入文本');
-  else notify('ASR 语音助手', '已复制到剪贴板，请按 Ctrl+V 粘贴');
+  if (r.exitCode === 0) notify('ASR 语音输入法', '已注入文本');
+  else notify('ASR 语音输入法', '已复制到剪贴板，请按 Ctrl+V 粘贴');
 }
 
 async function closeOverlayAndInject() {
@@ -2317,7 +2317,7 @@ app.connect('activate', () => {
 
   const win = new Adw.ApplicationWindow({
     application: app,
-    title: 'ASR 语音助手',
+    title: 'ASR 语音输入法',
     default_width: 1140,
     default_height: 820,
   });
@@ -2346,8 +2346,8 @@ app.connect('activate', () => {
   // 标题栏：Adw.ApplicationWindow 默认没有标题栏，需要自己加 HeaderBar
   const header = new Adw.HeaderBar();
   header.set_title_widget(new Adw.WindowTitle({
-    title: 'ASR 语音助手',
-    subtitle: 'SenseVoice · 本地语音识别',
+    title: 'ASR 语音输入法',
+    subtitle: '本地离线语音输入法',
   }));
 
   const toolbar = new Adw.ToolbarView();

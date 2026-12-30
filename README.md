@@ -1,7 +1,10 @@
-# ASR 语音助手（GJS + GTK4 + WebKitGTK）
+# ASR 语音输入法（GJS + GTK4 + WebKitGTK）
 
-一个本地桌面小应用：主从式界面（左侧导航：容器管理 / ASR 模型 / 语音输入 / AI 总结 / 快捷键·Overlay / 日志），
-管理本机的 sherpa-onnx ASR 服务与模型，支持录音转写编辑、AI 总结、全局快捷键 Overlay 输入。
+一个本地离线的**语音输入法**：在任何应用里按全局快捷键（默认 `<Super><Alt>a`）弹出浮窗说话，
+识别结果自动注入当前获得焦点的输入框（写入剪贴板 + `ydotool` 发 Ctrl+V），不用切窗口、不联网。
+
+配套的主从式界面（左侧导航：容器管理 / ASR 模型 / 语音输入 / AI 总结 / 本地 LLM / 快捷键·Overlay / 日志）
+负责管理本机的 sherpa-onnx 识别服务与模型（跑在 Docker 容器里），也支持在面板里直接录音转写、编辑文本、AI 总结。
 
 界面用 WebKitGTK 6.0 加载本地 HTML/CSS/JS，逻辑与系统交互（Docker 服务管理、模型下载、录音、剪贴板、快捷键、文本注入）由 GJS 完成。
 
