@@ -1,12 +1,32 @@
-# ASR 语音输入法（GJS + GTK4 + WebKitGTK）
+# ASR 语音输入法
 
-一个本地离线的**语音输入法**：在任何应用里按全局快捷键（默认 `<Super><Alt>a`）弹出浮窗说话，
-识别结果自动注入当前获得焦点的输入框（写入剪贴板 + `ydotool` 发 Ctrl+V），不用切窗口、不联网。
+<p align="center">
+  <img src="docs/hero.png" alt="ASR 语音输入法" width="100%">
+</p>
 
-配套的主从式界面（左侧导航：容器管理 / ASR 模型 / 语音输入 / AI 总结 / 本地 LLM / 快捷键·Overlay / 日志）
-负责管理本机的 sherpa-onnx 识别服务与模型（跑在 Docker 容器里），也支持在面板里直接录音转写、编辑文本、AI 总结。
+<p align="center">
+  <b>按一下快捷键，说话即成文字。</b><br>
+  本地离线的 Linux 桌面语音输入法 —— 浮窗录音、实时转写，识别完自动插入当前输入框。
+</p>
 
-界面用 WebKitGTK 6.0 加载本地 HTML/CSS/JS，逻辑与系统交互（Docker 服务管理、模型下载、录音、剪贴板、快捷键、文本注入）由 GJS 完成。
+<p align="center">
+  <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Linux%20%C2%B7%20GNOME%20Wayland-2ea44f" alt="platform">
+  <img src="https://img.shields.io/badge/%E6%8A%80%E6%9C%AF%E6%A0%88-GJS%20%C2%B7%20GTK4%20%C2%B7%20WebKitGTK%206.0-5b8df5" alt="stack">
+  <img src="https://img.shields.io/badge/%E8%AF%86%E5%88%AB-sherpa--onnx%20%C2%B7%20SenseVoice%20%2F%20Whisper%20%2F%20Paraformer-8b5cf6" alt="models">
+  <img src="https://img.shields.io/badge/%E7%95%8C%E9%9D%A2-%E4%B8%AD%E6%96%87%20%2F%20English-ec4899" alt="i18n">
+  <img src="https://img.shields.io/badge/%E7%A6%BB%E7%BA%BF%E8%BF%90%E8%A1%8C-%E6%95%B0%E6%8D%AE%E4%B8%8D%E5%87%BA%E6%9C%AC%E6%9C%BA-0ea5e9" alt="offline">
+</p>
+
+## 为什么用它
+
+- 🎙 **不用切窗口**：在任何应用里按 `<Super><Alt>a` 弹出浮窗说话，识别完自动写回光标处（写入剪贴板 + `ydotool` 发 Ctrl+V），再按一次快捷键关闭浮窗。
+- 🔒 **完全本地**：识别、模型、AI 总结都跑在本机 Docker 容器里，断网可用，语音不出门。
+- 🧠 **模型随你换**：SenseVoiceSmall（多语种、带标点）、Paraformer-zh（最快）、Whisper small，勾选即切换，服务自动重启。
+- ⚙️ **一条命令装好环境**：界面里一键构建镜像、下载模型（支持暂停 / 续传 / 取消），随时看到 CPU、内存、模型存储、磁盘剩余。
+- ✨ **顺手的能力**：转写文本可编辑再复制、一键 AI 总结（OpenAI 兼容接口，也可用本地 Qwen3-0.6B / 1.7B），VAD 参数界面可调。
+- 🌏 **中文 / English 双语界面**：跟随系统语言自动选择，侧栏底部一键切换（见[多语言](#多语言)）。
+
+> 架构：界面由 WebKitGTK 6.0 加载本地 HTML/CSS/JS，逻辑与系统交互（Docker 服务管理、模型下载、录音、剪贴板、快捷键、文本注入）由 GJS 完成。
 
 ## 界面预览
 
@@ -22,7 +42,19 @@
 |---|---|
 | ![AI 总结](docs/screenshots/06-ai.png) | ![Overlay 浮窗](docs/screenshots/05-overlay.png) |
 
+英文界面（侧栏底部 `EN / 中文` 按钮切换，或跟随系统语言）：
+
+![English UI](docs/screenshots/07-en-containers.png)
+
 > 截图为界面示意（示例数据），实际显示的服务器、模型与统计数据取决于本机状态。
+
+## 多语言
+
+界面内置中文 / English 两套文案，语言优先级：`localStorage['asr.lang']`（用户在侧栏底部按钮里选过）→ `navigator.language`（`zh*` 用中文，其它用英文）。
+
+- 实现：`ui/i18n.js` 里三张表 —— `I18N_STRINGS`（静态 + 动态文案，键为中文原文，支持 `{x}` 占位）、`I18N_BACKEND_*`（后端 GJS 发来的 toast 文案：精确表 + 正则表）、`I18N_MODEL_DESC`（模型描述按 id 覆盖）。
+- 静态文案用 `applyI18n()` 扫描 DOM 文本节点与 `placeholder` / `title` 属性替换，并记住原文，切回中文能还原；动态文案在页面脚本里走 `t('模板', {x: 1})`；切换语言时 `asr-lang-change` 事件触发整体重绘并用缓存的数据立即刷新，同时通知后端补发一份最新状态。
+- 不翻译的部分：`日志` 面板里的操作日志、用户自定义的服务名（内置默认名里的「（默认）」会按语言替换）。新增语言只需在 `I18N_LANGS` 加语言码、在三张表里补一份字典。
 
 ## 界面结构（左侧导航 → 右侧详情）
 
@@ -101,10 +133,12 @@ asr/
 │   ├── app.js
 │   ├── overlay.html     # 浮窗界面
 │   ├── overlay.css
+│   ├── i18n.js          # 多语言（中文 / English）：文案表 + t() + 静态文案替换
 │   └── overlay.js
 ├── asr.svg              # 应用图标
 ├── asr.desktop          # 桌面入口
 ├── docs/screenshots/    # README 用的界面截图
+├── docs/hero.png        # README 顶部 hero 图
 └── README.md
 ```
 

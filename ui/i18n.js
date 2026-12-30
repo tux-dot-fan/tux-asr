@@ -1,0 +1,423 @@
+'use strict';
+
+/*
+ * 多语言支持（中文 / English）
+ *
+ * - 源语言是中文：ui/index.html、ui/overlay.html 里写的就是中文原文。
+ * - 静态文案：I18N.applyStatic(root) 扫描 DOM 的文本节点与 placeholder/title 属性，
+ *   用「中文原文 → 译文」查表替换；首次扫描时记下原文，切回中文时能还原。
+ * - 动态文案：页面脚本里用 t('模板 {x}', { x: val }) 取译文。
+ * - 后端（asr.js / GJS）发来的 toast 文案：localizeNative() 按精确表 + 正则表翻译，
+ *   表里没有的保持原文（日志文本不翻译）。
+ * - 语言选择存在 localStorage['asr.lang']；没有记录时按 navigator.language 判断
+ *   （中文环境用 zh，其它用 en）。页面脚本需在处理语言切换时重新渲染动态内容。
+ */
+
+const I18N_LANGS = ['zh', 'en'];
+const I18N_STORE_KEY = 'asr.lang';
+
+/* 静态/动态文案：键是中文原文（可用 {x} 占位） */
+const I18N_STRINGS = {
+  en: {
+    /* 品牌 / 侧栏 */
+    'ASR 语音输入法': 'ASR Voice Input',
+    '语音输入法': 'Voice Input',
+    '本地离线语音输入': 'Offline dictation',
+    '容器管理': 'Containers',
+    'ASR 模型': 'ASR Models',
+    '语音输入': 'Voice Input',
+    'AI 总结': 'AI Summary',
+    '本地 LLM': 'Local LLM',
+    '快捷键 / Overlay': 'Shortcut / Overlay',
+    '日志': 'Logs',
+    '检查中…': 'Checking…',
+    '切换语言': 'Switch language',
+
+    /* 容器管理 */
+    '添加/选择 ASR 容器，启停并查看资源占用': 'Add / select an ASR container, start or stop it, and watch resource usage',
+    '刷新': 'Refresh',
+    '立即刷新状态': 'Refresh now',
+    '容器列表': 'Containers',
+    '添加': 'Add',
+    '新服务名称（如 work）': 'New service name (e.g. work)',
+    '端口': 'Port',
+    '当前服务': 'Current service',
+    '启动': 'Start',
+    '启动中…': 'Starting…',
+    '停止': 'Stop',
+    '安装环境': 'Install environment',
+    '卸载环境': 'Uninstall environment',
+    '下载模型、构建镜像并启动': 'Download the model, build the image and start',
+    '停止并删除容器、镜像（及添加的服务目录）': 'Stop and remove the container, image (and the added service directory)',
+    '状态': 'State',
+    '内存': 'Memory',
+    '模型存储': 'Model storage',
+    '镜像占用': 'Image size',
+    '磁盘剩余': 'Disk free',
+    '运行中': 'Running',
+    '启动中': 'Starting',
+    '已停止': 'Stopped',
+    '未部署': 'Not deployed',
+    '未安装': 'Not installed',
+    '未配置服务': 'No service configured',
+    '请添加一个 ASR 服务并安装环境': 'Add an ASR service and install its environment',
+    '还没有配置 ASR 服务，按下方表单添加一个': 'No ASR service configured yet — add one with the form below',
+    '已经在使用该模型': 'Already using this model',
+
+    /* ASR 模型 */
+    '勾选要使用的模型（作用于当前服务），点击模型可展开详情': 'Check the model to use (applies to the current service); click a model to expand details',
+    '共享组件：Silero VAD': 'Shared component: Silero VAD',
+    '共享组件：Silero VAD 已下载': 'Shared component: Silero VAD downloaded',
+    '共享组件：Silero VAD 未下载（下载任意模型时会自动下载）': 'Shared component: Silero VAD not downloaded (fetched automatically with any model)',
+    'VAD 参数': 'VAD parameters',
+    '保存后应用到所有容器，运行中的容器会自动重启': 'Saved settings apply to all containers; running ones restart automatically',
+    '阈值（0.01~0.99）': 'Threshold (0.01–0.99)',
+    '最短静音（秒）': 'Min silence (s)',
+    '最短语音（秒）': 'Min speech (s)',
+    '最长语音段（秒）': 'Max speech segment (s)',
+    '自动增益（小声时自动放大音量，最大 8 倍）': 'Auto gain (boost quiet audio, up to 8×)',
+    '保存并应用': 'Save & apply',
+    '已下载': 'Downloaded',
+    '未下载': 'Not downloaded',
+    '使用中': 'In use',
+    '使用此模型': 'Use this model',
+    '先下载模型': 'Download it first',
+    '正被服务使用，先切换模型': 'In use by a service — switch the model first',
+    '删除': 'Delete',
+    '下载': 'Download',
+    '暂停': 'Pause',
+    '继续': 'Resume',
+    '取消': 'Cancel',
+    '已暂停': 'paused',
+    '用于：{list}': 'used by: {list}',
+    '当前服务「{name}」使用模型：{model}。勾选其它已下载模型即可切换（服务会自动重启）': 'Service "{name}" is using: {model}. Check another downloaded model to switch (the service restarts automatically)',
+    '请先在「容器管理」中添加服务': 'Add a service on the Containers page first',
+
+    /* 语音输入 */
+    '录音并实时识别，停止后自动复制文本，可编辑后再复制': 'Record with live transcription; the text is copied on stop and stays editable',
+    '开始录音': 'Start recording',
+    '停止录音': 'Stop recording',
+    '识别中…': 'Transcribing…',
+    '点击按钮开始录音，识别结果会实时显示在下方': 'Click the button to record; the transcript appears below in real time',
+    '停止录音后自动复制到剪贴板': 'Copied to the clipboard when recording stops',
+    '开始 / 停止录音': 'Start / stop recording',
+    '识别结果会显示在这里，停止录音后可直接编辑…': 'The transcript appears here — editable after you stop recording…',
+    '{n} 字': '{n} chars',
+    '清空': 'Clear',
+    '复制文本': 'Copy text',
+    '正在录音并实时识别…': 'Recording and transcribing…',
+    '再次点击按钮停止录音，停止后自动复制完整文本': 'Click again to stop; the full transcript is copied automatically',
+    '录音结束，正在转写完整音频…': 'Recording stopped — transcribing the full audio…',
+    '请稍候': 'Please wait',
+    '音频较长，实时预览已暂停（停止后仍会完整识别）': 'Long audio: live preview paused (the full audio is still transcribed on stop)',
+    '实时识别中…': 'Transcribing…',
+    '正在聆听…': 'Listening…',
+    '转写完成，可直接编辑': 'Transcription complete — edit directly',
+    '未识别到语音': 'No speech detected',
+    '转写失败': 'Transcription failed',
+    '转写完成，已复制到剪贴板': 'Transcription complete, copied to the clipboard',
+    '转写失败：{err}': 'Transcription failed: {err}',
+    '文本框为空，没有可总结的内容': 'The text box is empty — nothing to summarize',
+    '没有可复制的文本': 'Nothing to copy',
+
+    /* AI 总结 */
+    '配置大语言模型接口与总结提示词；在「语音输入」页点击「AI 总结」按钮使用': 'Configure an OpenAI-compatible endpoint and the summary prompt; use it via the "AI Summary" button on the Voice Input page',
+    '模型接口（OpenAI 兼容）': 'Model endpoint (OpenAI-compatible)',
+    'API 地址': 'API base URL',
+    '模型': 'Model',
+    '未配置': 'Not configured',
+    '未配置 API Key': 'No API key configured',
+    '已配置：{model} @ {url}': 'Configured: {model} @ {url}',
+    '已保存（留空保持不变）': 'Saved (leave empty to keep)',
+    '总结提示词': 'Summary prompt',
+    '作为 system 消息发送，用户内容为文本框里的文本': 'Sent as the system message; the user message is the text box content',
+    '例如：请用简洁的中文总结下面内容，保留关键信息，只输出总结结果。': 'e.g. Summarize the following transcript concisely, keep the key points, output only the summary.',
+    '保存设置': 'Save settings',
+
+    /* 本地 LLM */
+    '用 llama.cpp 容器在本机运行 Qwen3 GGUF 模型，提供 OpenAI 兼容接口，可一键设为 AI 总结后端': 'Run Qwen3 GGUF models locally in a llama.cpp container with an OpenAI-compatible API; one click to use it as the AI summary backend',
+    '运行环境': 'Runtime',
+    '当前模型': 'Current model',
+    '接口地址': 'Endpoint',
+    '启动中 / 加载模型…': 'Starting / loading model…',
+    '设为 AI 总结接口': 'Use as AI summary backend',
+    'GGUF 模型': 'GGUF models',
+    '下载后可勾选使用；模型存放在 ~/.local/share/asr-app/llm/': 'Download to use; models live in ~/.local/share/asr-app/llm/',
+    '容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 总结接口：{url}': 'container {container} · image {image} · model {model}{missing}; current AI summary endpoint: {url}',
+    '（未下载）': ' (not downloaded)',
+
+    /* 快捷键 / Overlay */
+    '全局快捷键 · Overlay 输入': 'Global shortcut · overlay input',
+    '按快捷键弹出浮窗录音与识别，再按一次关闭并把文本注入之前的输入框': 'Press the shortcut to pop up a recorder overlay; press again to close it and inject the text into the focused input',
+    '注册一个系统快捷键（GNOME 自定义快捷键）：按下时显示浮窗（录音按钮和识别结果，不抢键盘焦点），再按一次隐藏浮窗并把文本注入到之前的输入框（写入剪贴板后自动 Ctrl+V）。': 'Registers a GNOME custom shortcut: pressing it shows the overlay window (record button + transcript, without stealing keyboard focus); pressing again hides it and injects the text into the previously focused input (clipboard + Ctrl+V).',
+    '注册快捷键': 'Register shortcut',
+    '更新快捷键': 'Update shortcut',
+    '移除': 'Remove',
+    '未注册': 'Not registered',
+    '已注册：{binding}': 'Registered: {binding}',
+
+    /* 日志 */
+    '模型下载、环境安装/卸载、模型切换等操作的输出': 'Output of model downloads, environment install/uninstall, model switches, etc.',
+
+    /* 状态胶囊 / 其它 */
+    '总结中…': 'Summarizing…',
+    '处理中…': 'Working…',
+    '展开 / 收起': 'Expand / collapse',
+    '默认': 'default',
+    ' · 默认': ' · default',
+    '未启动': 'Not started',
+    '再次点击确认卸载': 'Click again to confirm uninstall',
+    '{url} · 容器 {container}{suffix}': '{url} · container {container}{suffix}',
+    '服务地址 {url} · 容器 {container} · 模型 {model}': 'Service {url} · container {container} · model {model}',
+    '运行中 · {name}': 'Running · {name}',
+    '启动中 / 不健康 · {name}': 'Starting / unhealthy · {name}',
+    '未部署 · {name}': 'Not deployed · {name}',
+    '已停止 · {name}': 'Stopped · {name}',
+    '已复制到剪贴板': 'Copied to the clipboard',
+    '暂无日志': 'No log yet',
+
+    /* Overlay 浮窗 */
+    '开始 / 停止录音（浮窗）': 'Start / stop recording',
+    '实时识别中… ': 'Transcribing… ',
+    '再按一次快捷键：关闭并注入文本': 'Press the shortcut again: close and inject the text',
+    '再按一次 {binding}：关闭并注入文本': 'Press {binding} again: close and inject the text',
+    '正在录音并实时识别…': 'Recording and transcribing…',
+    '正在转写完整音频…': 'Transcribing the full audio…',
+    'ASR 服务未启动': 'ASR service is not running',
+    '转写完成，再按快捷键关闭并注入': 'Done — press the shortcut again to close and inject',
+    '点击按钮开始录音': 'Click the button to record',
+    '音频较长，实时预览已暂停': 'Long audio: live preview paused',
+    '实时识别中…{tail}': 'Transcribing…{tail}',
+    '识别结果…': 'Transcript…',
+    '失败：{err}': 'Failed: {err}',
+  },
+};
+
+/* 模型描述（来自 asr.js 的 MODELS / LLM_MODELS 常量，按 id 覆盖英文） */
+const I18N_MODEL_DESC = {
+  en: {
+    'sense-voice': 'Multilingual (zh/en/ja/ko/yue) with punctuation and ITN; fast on CPU — the recommended default.',
+    'paraformer-zh': 'Non-autoregressive Chinese model, extremely fast; output has no punctuation — good for short Chinese phrases.',
+    'paraformer-zh-small': 'Lightweight Chinese Paraformer (int8, ~82MB); less memory, slightly lower accuracy.',
+    'whisper-small': 'Multilingual Whisper small; slower on CPU, Chinese by default.',
+    'qwen3-0.6b': '~378MB, fast on CPU, good for summarising / rewriting / simple Q&A.',
+    'qwen3-1.7b': '~1.03GB, a bit better quality, slower than 0.6B on CPU.',
+  },
+};
+
+/* 后端（GJS）发来的 toast 文案翻译：精确表 + 正则表（顺序敏感，更具体的放前面） */
+const I18N_BACKEND_EXACT = {
+  en: {
+    '已暂停下载': 'Download paused',
+    '继续下载': 'Download resumed',
+    '正在取消下载…': 'Cancelling download…',
+    '有任务进行中，请稍候': 'A task is running — please wait',
+    '本地 LLM 环境已就绪': 'Local LLM environment is ready',
+    '已取消下载': 'Download cancelled',
+    '本地 LLM 已卸载（含模型文件）': 'Local LLM uninstalled (model files removed)',
+    '本地 LLM 已启动': 'Local LLM started',
+    '本地 LLM 已停止': 'Local LLM stopped',
+    '该模型尚未下载，请先点「下载」': 'Model not downloaded yet — click "Download" first',
+    '模型已下载': 'Model downloaded',
+    '该模型是当前选择的模型，请先切换再删除': 'This model is selected — switch first, then delete',
+    '请输入服务名称': 'Enter a service name',
+    '端口需为 1024-65535 的整数': 'Port must be an integer between 1024 and 65535',
+    'VAD 阈值需在 0.01 ~ 0.99 之间': 'VAD threshold must be between 0.01 and 0.99',
+    '静音最短时长需在 0.05 ~ 5 秒之间': 'Min silence must be 0.05–5 s',
+    '语音最短时长需在 0.05 ~ 5 秒之间': 'Min speech must be 0.05–5 s',
+    '语音最长时长需在 1 ~ 60 秒之间': 'Max speech must be 1–60 s',
+    'VAD 设置已保存并应用': 'VAD settings saved and applied',
+    '请填写 API 地址和模型名': 'Enter the API base URL and model name',
+    'AI 设置已保存': 'AI settings saved',
+    '文本框为空，没有可总结的内容': 'The text box is empty — nothing to summarize',
+    '请先在「AI 总结」页填写 API Key 并保存': 'Set and save an API key on the AI Summary page first',
+    '请先在「AI 总结」页配置 API 地址和模型': 'Configure the API base URL and model on the AI Summary page first',
+    'AI 总结完成，已复制到剪贴板': 'Summary complete, copied to the clipboard',
+    '请先添加或选择一个 ASR 服务': 'Add or select an ASR service first',
+    '当前服务已在使用该模型': 'The current service already uses this model',
+    '全局快捷键已移除': 'Global shortcut removed',
+    '还没有配置 ASR 服务': 'No ASR service configured yet',
+    '选中的 ASR 服务未启动，请先启动服务': 'The selected ASR service is not running — start it first',
+    '已复制到剪贴板': 'Copied to the clipboard',
+    '已注入文本': 'Text injected',
+    '已复制到剪贴板，请按 Ctrl+V 粘贴': 'Copied — press Ctrl+V to paste',
+    '已复制到剪贴板（注入已禁用）': 'Copied to clipboard (injection disabled)',
+    '已复制到剪贴板，请按 Ctrl+V': 'Copied — press Ctrl+V',
+  },
+};
+
+const I18N_BACKEND_PATTERNS = {
+  en: [
+    [/^应用失败：(.*)$/s, 'Apply failed: $1'],
+    [/^安装失败：(.*)$/s, 'Install failed: $1'],
+    [/^启动失败：(.*)$/s, 'Failed to start: $1'],
+    [/^停止失败：(.*)$/s, 'Failed to stop: $1'],
+    [/^切换失败：(.*)$/s, 'Switch failed: $1'],
+    [/^下载失败：(.*)$/s, 'Download failed: $1'],
+    [/^创建服务目录失败：(.*)$/s, 'Failed to create the service directory: $1'],
+    [/^AI 总结失败：(.*)$/s, 'AI summary failed: $1'],
+    [/^写入快捷键列表失败：(.*)$/s, 'Failed to update the shortcut list: $1'],
+    [/^设置快捷键 (.+) 失败：(.*)$/s, 'Failed to set shortcut $1: $2'],
+    [/^实时识别失败：(.*)$/s, 'Live transcription failed: $1'],
+    [/^无法启动录音：(.*)$/s, 'Cannot start recording: $1'],
+    [/^已切换到 (.+)$/s, 'Switched to $1'],
+    [/^(.+) 下载完成$/s, '$1 download complete'],
+    [/^(.+) 已删除$/s, '$1 deleted'],
+    [/^已将 AI 总结接口设为本地 (.+)$/s, 'AI summary endpoint set to local $1'],
+    [/^正在启动 (.+)…$/s, 'Starting $1…'],
+    [/^正在停止 (.+)…$/s, 'Stopping $1…'],
+    [/^(.+) 已启动$/s, '$1 started'],
+    [/^(.+) 已停止$/s, '$1 stopped'],
+    [/^端口 (\d+) 已被其他服务占用$/s, 'Port $1 is already used by another service'],
+    [/^已添加服务「(.+)」，请点击「安装环境」$/s, 'Service "$1" added — click "Install environment"'],
+    [/^快捷键已注册：(.+)$/s, 'Shortcut registered: $1'],
+  ],
+};
+
+let i18nCurrent = 'zh';
+const i18nTextOrig = new WeakMap();
+const i18nAttrOrig = new WeakMap();
+
+function i18nDetect() {
+  try {
+    const saved = localStorage.getItem(I18N_STORE_KEY);
+    if (saved && I18N_LANGS.includes(saved)) return saved;
+  } catch (e) {
+    /* localStorage 不可用时忽略 */
+  }
+  const nav = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage)) || 'zh';
+  return String(nav).toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+function i18nLang() {
+  return i18nCurrent;
+}
+
+/* 取译文：key 是中文原文，vars 替换 {x} 占位；没有译文时原样返回 */
+function t(key, vars) {
+  let s = key;
+  if (i18nCurrent !== 'zh') {
+    const dict = I18N_STRINGS[i18nCurrent];
+    if (dict && Object.prototype.hasOwnProperty.call(dict, key)) s = dict[key];
+  }
+  if (vars) {
+    for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(String(vars[k]));
+  }
+  return s;
+}
+
+/* 模型描述：英文环境按模型 id 覆盖，没有就退回后端给的中文描述 */
+function tModelDesc(id, fallback) {
+  const dict = I18N_MODEL_DESC[i18nCurrent];
+  if (dict && id && Object.prototype.hasOwnProperty.call(dict, id)) return dict[id];
+  return fallback || '';
+}
+
+/* 后端消息翻译：精确表 → 正则表 → 原文 */
+function localizeNative(text) {
+  if (typeof text !== 'string' || !text || i18nCurrent === 'zh') return text;
+  const exact = I18N_BACKEND_EXACT[i18nCurrent];
+  if (exact && Object.prototype.hasOwnProperty.call(exact, text)) return exact[text];
+  const rules = I18N_BACKEND_PATTERNS[i18nCurrent] || [];
+  for (const [re, rep] of rules) {
+    if (re.test(text)) return text.replace(re, rep);
+  }
+  return text;
+}
+
+function i18nTranslateAttrs(el) {
+  if (!el || el.nodeType !== 1 || !el.getAttribute) return;
+  for (const attr of ['placeholder', 'title', 'aria-label']) {
+    const val = el.getAttribute(attr);
+    if (val === null) continue;
+    let orig;
+    let rec = i18nAttrOrig.get(el);
+    if (!rec) {
+      rec = {};
+      i18nAttrOrig.set(el, rec);
+    }
+    if (!Object.prototype.hasOwnProperty.call(rec, attr)) rec[attr] = val;
+    orig = rec[attr];
+    const key = orig.trim();
+    if (!key) continue;
+    const dict = I18N_STRINGS[i18nCurrent] || {};
+    const tr = i18nCurrent !== 'zh' && Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : orig;
+    if (el.getAttribute(attr) !== tr) el.setAttribute(attr, tr);
+  }
+}
+
+/* 翻译 root 下所有静态文案（文本节点 + 属性）；可反复调用 */
+function applyI18n(root) {
+  const scope = root || document;
+  if (!scope || typeof document === 'undefined') return;
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, null);
+  const dict = I18N_STRINGS[i18nCurrent] || {};
+  let node = walker.nextNode();
+  while (node) {
+    if (node.nodeType === 3) {
+      if (!i18nTextOrig.has(node)) i18nTextOrig.set(node, node.nodeValue);
+      const orig = i18nTextOrig.get(node);
+      const m = orig.match(/^(\s*)([\s\S]*?)(\s*)$/);
+      const key = m ? m[2] : orig;
+      if (key && Object.prototype.hasOwnProperty.call(dict, key)) {
+        const next = m[1] + dict[key] + m[3];
+        if (node.nodeValue !== next) node.nodeValue = next;
+      } else if (node.nodeValue !== orig) {
+        node.nodeValue = orig;
+      }
+    } else {
+      i18nTranslateAttrs(node);
+    }
+    node = walker.nextNode();
+  }
+}
+
+/* 切换语言：存下来、翻译静态文案、派发 asr-lang-change 让页面重新渲染动态内容 */
+function setLang(lang, root) {
+  if (!I18N_LANGS.includes(lang) || lang === i18nCurrent) {
+    if (I18N_LANGS.includes(lang)) applyI18n(root);
+    return i18nCurrent;
+  }
+  i18nCurrent = lang;
+  try {
+    localStorage.setItem(I18N_STORE_KEY, lang);
+  } catch (e) {
+    /* 忽略 */
+  }
+  i18nApplyLangAttr();
+  applyI18n(root);
+  try {
+    document.dispatchEvent(new CustomEvent('asr-lang-change', { detail: { lang } }));
+  } catch (e) {
+    /* 旧引擎没有 CustomEvent 时忽略 */
+  }
+  return i18nCurrent;
+}
+
+function i18nInit(root) {
+  i18nCurrent = i18nDetect();
+  i18nApplyLangAttr();
+  applyI18n(root);
+  return i18nCurrent;
+}
+
+function i18nApplyLangAttr() {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.lang = i18nCurrent === 'zh' ? 'zh-CN' : 'en';
+  }
+}
+
+/* 语言切换按钮：在 index.html 的侧栏底部 */
+function i18nBindToggle(btn) {
+  if (!btn) return;
+  const render = () => {
+    btn.textContent = i18nCurrent === 'zh' ? 'EN' : '中文';
+    btn.title = t('切换语言');
+  };
+  render();
+  btn.addEventListener('click', () => {
+    setLang(i18nCurrent === 'zh' ? 'en' : 'zh', document);
+    render();
+  });
+  document.addEventListener('asr-lang-change', render);
+}

@@ -74,6 +74,7 @@ const ui = {
   services: [],
   activeId: null,
   serviceSig: '',
+  lastStats: null,
   models: [],
   vad: null,
   modelsSig: '',
@@ -94,6 +95,12 @@ const ui = {
   uninstallConfirmUntil: 0,
   uninstallTimer: 0,
 };
+
+/* 服务名来自配置（用户数据），只把内置默认名里的「（默认）」换成当前语言 */
+function localizeServiceName(name) {
+  const s = String(name || '');
+  return i18nLang() === 'zh' ? s : s.replace('（默认）', ' (' + t('默认') + ')');
+}
 
 function native(type, payload = {}) {
   try {
@@ -129,7 +136,7 @@ function fmtSpeed(bytesPerSec) {
 
 function toast(message) {
   if (!message) return;
-  els.toast.textContent = message;
+  els.toast.textContent = localizeNative(String(message));
   els.toast.classList.add('show');
   clearTimeout(ui.toastTimer);
   ui.toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2600);
@@ -145,7 +152,7 @@ function appendLog(text) {
 
 function updateCharCount() {
   const len = [...els.text.value].length;
-  els.charCount.textContent = `${len} 字`;
+  els.charCount.textContent = t('{n} 字', { n: len });
 }
 
 function setTimerRunning(running) {
@@ -191,12 +198,12 @@ function applyRecordingUI() {
   const recording = ui.recording;
   const transcribing = ui.transcribing;
   els.btnRecord.classList.toggle('recording', recording);
-  els.recordLabel.textContent = recording ? '停止录音' : transcribing ? '识别中…' : '开始录音';
+  els.recordLabel.textContent = recording ? t('停止录音') : transcribing ? t('识别中…') : t('开始录音');
   els.btnRecord.disabled = transcribing || (!recording && !ui.serviceRunning);
   els.text.readOnly = recording || transcribing || ui.aiBusy;
   els.btnClear.disabled = recording || transcribing || ui.aiBusy;
   els.btnAiSummarize.disabled = recording || transcribing || ui.aiBusy;
-  els.btnAiSummarize.textContent = ui.aiBusy ? '总结中…' : 'AI 总结';
+  els.btnAiSummarize.textContent = ui.aiBusy ? t('总结中…') : t('AI 总结');
 }
 
 function applyServiceUI() {
@@ -207,11 +214,11 @@ function applyServiceUI() {
   els.btnStop.disabled = !exists || busy || !svc.running;
   els.btnInstall.disabled = !exists || busy;
   els.btnUninstall.disabled = !exists || busy;
-  els.btnInstall.textContent = busy ? '处理中…' : '安装环境';
+  els.btnInstall.textContent = busy ? t('处理中…') : t('安装环境');
   els.btnRefresh.disabled = ui.busy.size > 0;
   els.btnVadApply.disabled = ui.busy.size > 0;
   updateLlmUI();
-  els.btnStart.textContent = exists && svc.running && !ui.activeHealthy ? '启动中…' : '启动';
+  els.btnStart.textContent = exists && svc.running && !ui.activeHealthy ? t('启动中…') : t('启动');
   els.btnAddService.disabled = ui.busy.size > 0;
 }
 
@@ -223,7 +230,7 @@ function renderServices() {
   if (!ui.services.length) {
     const empty = document.createElement('div');
     empty.className = 'service-empty';
-    empty.textContent = '还没有配置 ASR 服务，按下方表单添加一个';
+    empty.textContent = t('还没有配置 ASR 服务，按下方表单添加一个');
     els.serviceList.appendChild(empty);
     return;
   }
@@ -245,10 +252,14 @@ function renderServices() {
     main.className = 'svc-main';
     const name = document.createElement('span');
     name.className = 'svc-name';
-    name.textContent = svc.name;
+    name.textContent = localizeServiceName(svc.name);
     const meta = document.createElement('span');
     meta.className = 'svc-meta';
-    meta.textContent = `${svc.url} · 容器 ${svc.container}${svc.builtin ? ' · 默认' : ''}`;
+    meta.textContent = t('{url} · 容器 {container}{suffix}', {
+      url: svc.url,
+      container: svc.container,
+      suffix: svc.builtin ? t(' · 默认') : '',
+    });
     main.appendChild(name);
     main.appendChild(meta);
     label.appendChild(main);
@@ -256,13 +267,13 @@ function renderServices() {
     const badge = document.createElement('span');
     if (svc.running) {
       badge.className = 'badge running';
-      badge.textContent = '运行中';
+      badge.textContent = t('运行中');
     } else if (svc.installed) {
       badge.className = 'badge stopped';
-      badge.textContent = '已停止';
+      badge.textContent = t('已停止');
     } else {
       badge.className = 'badge missing';
-      badge.textContent = '未安装';
+      badge.textContent = t('未安装');
     }
     label.appendChild(badge);
     els.serviceList.appendChild(label);
@@ -302,7 +313,7 @@ function renderModels() {
     radio.className = 'model-radio';
     radio.checked = Boolean(m.selected);
     radio.disabled = !m.installed || ui.busy.size > 0;
-    radio.title = m.installed ? '使用此模型' : '先下载模型';
+    radio.title = m.installed ? t('使用此模型') : t('先下载模型');
     radio.addEventListener('change', () => {
       if (m.selected) return;
       native('model:select', { id: m.id });
@@ -317,16 +328,16 @@ function renderModels() {
     const bDownloaded = document.createElement('span');
     if (m.installed) {
       bDownloaded.className = 'badge running';
-      bDownloaded.textContent = '已下载';
+      bDownloaded.textContent = t('已下载');
     } else {
       bDownloaded.className = 'badge missing';
-      bDownloaded.textContent = '未下载';
+      bDownloaded.textContent = t('未下载');
     }
     title.appendChild(bDownloaded);
     if (m.selected) {
       const bSelected = document.createElement('span');
       bSelected.className = 'badge selected';
-      bSelected.textContent = '使用中';
+      bSelected.textContent = t('使用中');
       title.appendChild(bSelected);
     }
     main.appendChild(title);
@@ -334,7 +345,7 @@ function renderModels() {
     const meta = document.createElement('div');
     meta.className = 'model-meta';
     const parts = [m.type, m.quantization || 'int8', fmtBytes(m.totalBytes)];
-    if (m.usedBy && m.usedBy.length) parts.push(`用于：${m.usedBy.join('、')}`);
+    if (m.usedBy && m.usedBy.length) parts.push(t('用于：{list}', { list: m.usedBy.map(localizeServiceName).join('、') }));
     meta.textContent = parts.join(' · ');
     main.appendChild(meta);
     head.appendChild(main);
@@ -344,7 +355,7 @@ function renderModels() {
     arrow.type = 'button';
     arrow.className = 'model-expand';
     arrow.textContent = expanded ? '▾' : '▸';
-    arrow.title = '展开 / 收起';
+    arrow.title = t('展开 / 收起');
     arrow.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleModelExpanded(m.id);
@@ -372,7 +383,7 @@ function renderModels() {
       const text = document.createElement('div');
       text.className = 'progress-text';
       const idx = prog.index != null ? ` (${prog.index + 1}/${prog.count})` : '';
-      text.textContent = `${prog.file || ''}${idx}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · 已暂停' : ''}`;
+      text.textContent = `${prog.file || ''}${idx}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · ' + t('已暂停') : ''}`;
       row.appendChild(text);
       const rowBtns = document.createElement('div');
       rowBtns.className = 'btn-row';
@@ -380,7 +391,7 @@ function renderModels() {
       const pauseBtn = document.createElement('button');
       pauseBtn.type = 'button';
       pauseBtn.className = 'btn ghost';
-      pauseBtn.textContent = prog.paused ? '继续' : '暂停';
+      pauseBtn.textContent = prog.paused ? t('继续') : t('暂停');
       pauseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         native('model:pause', { id: m.id });
@@ -389,7 +400,7 @@ function renderModels() {
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'btn danger';
-      cancelBtn.textContent = '取消';
+      cancelBtn.textContent = t('取消');
       cancelBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         native('model:cancel', { id: m.id });
@@ -405,7 +416,7 @@ function renderModels() {
 
     const desc = document.createElement('p');
     desc.className = 'model-desc';
-    desc.textContent = m.desc || '';
+    desc.textContent = tModelDesc(m.id, m.desc);
     body.appendChild(desc);
 
     const files = document.createElement('ul');
@@ -423,7 +434,7 @@ function renderModels() {
       const dl = document.createElement('button');
       dl.type = 'button';
       dl.className = 'btn primary';
-      dl.textContent = ui.busy.has('model:' + m.id) ? '处理中…' : '下载';
+      dl.textContent = ui.busy.has('model:' + m.id) ? t('处理中…') : t('下载');
       dl.disabled = ui.busy.size > 0;
       dl.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -434,9 +445,9 @@ function renderModels() {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'btn danger';
-    del.textContent = '删除';
+    del.textContent = t('删除');
     del.disabled = ui.busy.size > 0 || !m.installed || (m.usedBy && m.usedBy.length > 0);
-    del.title = m.usedBy && m.usedBy.length ? '正被服务使用，先切换模型' : '';
+    del.title = m.usedBy && m.usedBy.length ? t('正被服务使用，先切换模型') : '';
     del.addEventListener('click', (e) => {
       e.stopPropagation();
       native('model:delete', { id: m.id });
@@ -481,7 +492,7 @@ function renderLlm() {
     radio.className = 'model-radio';
     radio.checked = Boolean(m.selected);
     radio.disabled = !m.installed || ui.busy.size > 0;
-    radio.title = m.installed ? '使用此模型' : '先下载模型';
+    radio.title = m.installed ? t('使用此模型') : t('先下载模型');
     radio.addEventListener('change', () => {
       if (m.selected) return;
       native('llm:select', { id: m.id });
@@ -496,16 +507,16 @@ function renderLlm() {
     const b = document.createElement('span');
     if (m.installed) {
       b.className = 'badge running';
-      b.textContent = '已下载';
+      b.textContent = t('已下载');
     } else {
       b.className = 'badge missing';
-      b.textContent = '未下载';
+      b.textContent = t('未下载');
     }
     title.appendChild(b);
     if (m.selected) {
       const s = document.createElement('span');
       s.className = 'badge selected';
-      s.textContent = '使用中';
+      s.textContent = t('使用中');
       title.appendChild(s);
     }
     main.appendChild(title);
@@ -520,7 +531,7 @@ function renderLlm() {
     arrow.type = 'button';
     arrow.className = 'model-expand';
     arrow.textContent = expanded ? '▾' : '▸';
-    arrow.title = '展开 / 收起';
+    arrow.title = t('展开 / 收起');
     arrow.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleLlmExpanded(m.id);
@@ -546,7 +557,7 @@ function renderLlm() {
       row.appendChild(bar);
       const text = document.createElement('div');
       text.className = 'progress-text';
-      text.textContent = `${prog.file || ''}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · 已暂停' : ''}`;
+      text.textContent = `${prog.file || ''}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · ' + t('已暂停') : ''}`;
       row.appendChild(text);
       const rowBtns = document.createElement('div');
       rowBtns.className = 'btn-row';
@@ -554,7 +565,7 @@ function renderLlm() {
       const pauseBtn = document.createElement('button');
       pauseBtn.type = 'button';
       pauseBtn.className = 'btn ghost';
-      pauseBtn.textContent = prog.paused ? '继续' : '暂停';
+      pauseBtn.textContent = prog.paused ? t('继续') : t('暂停');
       pauseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         native('llm:pause', { id: m.id });
@@ -563,7 +574,7 @@ function renderLlm() {
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'btn danger';
-      cancelBtn.textContent = '取消';
+      cancelBtn.textContent = t('取消');
       cancelBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         native('llm:cancel', { id: m.id });
@@ -578,7 +589,7 @@ function renderLlm() {
     body.hidden = !expanded;
     const desc = document.createElement('p');
     desc.className = 'model-desc';
-    desc.textContent = m.desc || '';
+    desc.textContent = tModelDesc(m.id, m.desc);
     body.appendChild(desc);
     const files = document.createElement('ul');
     files.className = 'model-files';
@@ -592,7 +603,7 @@ function renderLlm() {
       const dl = document.createElement('button');
       dl.type = 'button';
       dl.className = 'btn primary';
-      dl.textContent = ui.busy.has('llm:model:' + m.id) ? '处理中…' : '下载';
+      dl.textContent = ui.busy.has('llm:model:' + m.id) ? t('处理中…') : t('下载');
       dl.disabled = ui.busy.size > 0;
       dl.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -603,9 +614,9 @@ function renderLlm() {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'btn danger';
-    del.textContent = '删除';
+    del.textContent = t('删除');
     del.disabled = ui.busy.size > 0 || !m.installed || m.selected;
-    del.title = m.selected ? '当前使用的模型，先切换再删除' : '';
+    del.title = m.selected ? t('当前使用的模型，先切换再删除') : '';
     del.addEventListener('click', (e) => {
       e.stopPropagation();
       native('llm:delete', { id: m.id });
@@ -626,28 +637,35 @@ function updateLlmUI() {
   els.btnLlmInstall.disabled = busy;
   els.btnLlmUninstall.disabled = busy;
   els.btnLlmUseAi.disabled = busy;
-  els.btnLlmInstall.textContent = busy ? '处理中…' : '安装环境';
+  els.btnLlmInstall.textContent = busy ? t('处理中…') : t('安装环境');
   els.llmUrl.textContent = llm.url;
   els.llmCurrentModel.textContent = llm.modelName;
   if (llm.running && llm.healthy) {
-    els.llmState.textContent = '运行中';
+    els.llmState.textContent = t('运行中');
     els.llmState.style.color = 'var(--ok)';
   } else if (llm.running) {
-    els.llmState.textContent = '启动中 / 加载模型…';
+    els.llmState.textContent = t('启动中 / 加载模型…');
     els.llmState.style.color = 'var(--warn)';
   } else if (llm.containerState === 'missing') {
-    els.llmState.textContent = llm.imageExists ? '未启动' : '未安装';
+    els.llmState.textContent = llm.imageExists ? t('未启动') : t('未安装');
     els.llmState.style.color = '';
   } else {
-    els.llmState.textContent = '已停止';
+    els.llmState.textContent = t('已停止');
     els.llmState.style.color = '';
   }
-  els.llmHint.textContent = `容器 ${llm.container} · 镜像 ${llm.image} · 模型 ${llm.modelName}${llm.modelInstalled ? '' : '（未下载）'}；当前 AI 总结接口：${ui.ai.base_url || '—'}`;
+  els.llmHint.textContent = t('容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 总结接口：{url}', {
+    container: llm.container,
+    image: llm.image,
+    model: llm.modelName,
+    missing: llm.modelInstalled ? '' : t('（未下载）'),
+    url: ui.ai.base_url || '—',
+  });
 }
 
 /* ---------- 状态更新 ---------- */
 
 function onStats(msg) {
+  ui.lastStats = msg;
   ui.services = Array.isArray(msg.services) ? msg.services : [];
   ui.models = Array.isArray(msg.models) ? msg.models : [];
   ui.vad = msg.vad || null;
@@ -678,10 +696,10 @@ function onStats(msg) {
   if (document.activeElement !== els.aiBaseUrl && ai.base_url !== undefined) els.aiBaseUrl.value = ai.base_url;
   if (document.activeElement !== els.aiModel && ai.model !== undefined) els.aiModel.value = ai.model;
   if (document.activeElement !== els.aiPrompt && ai.prompt !== undefined) els.aiPrompt.value = ai.prompt;
-  els.aiApiKey.placeholder = ai.has_key ? '已保存（留空保持不变）' : 'sk-...';
+  els.aiApiKey.placeholder = ai.has_key ? t('已保存（留空保持不变）') : 'sk-...';
   els.aiStatus.textContent = ai.has_key
-    ? `已配置：${ai.model || ''} @ ${ai.base_url || ''}`
-    : '未配置 API Key';
+    ? t('已配置：{model} @ {url}', { model: ai.model || '', url: ai.base_url || '' })
+    : t('未配置 API Key');
 
   if (msg.shortcut) {
     ui.shortcutInstalled = Boolean(msg.shortcut.installed);
@@ -689,9 +707,9 @@ function onStats(msg) {
       els.shortcutBinding.value = msg.shortcut.binding;
     }
     els.shortcutStatus.textContent = ui.shortcutInstalled
-      ? `已注册：${msg.shortcut.binding}`
-      : '未注册';
-    els.btnShortcutInstall.textContent = ui.shortcutInstalled ? '更新快捷键' : '注册快捷键';
+      ? t('已注册：{binding}', { binding: msg.shortcut.binding })
+      : t('未注册');
+    els.btnShortcutInstall.textContent = ui.shortcutInstalled ? t('更新快捷键') : t('注册快捷键');
     els.btnShortcutRemove.disabled = !ui.shortcutInstalled;
   }
 
@@ -701,45 +719,54 @@ function onStats(msg) {
 
   const selectedModel = ui.models.find((m) => m.selected) || null;
   els.modelsHint.textContent = active
-    ? `当前服务「${active.name}」使用模型：${selectedModel ? selectedModel.name : (active.model || '—')}。勾选其它已下载模型即可切换（服务会自动重启）`
-    : '请先在「容器管理」中添加服务';
-  els.vadHint.textContent = `共享组件：Silero VAD ${ui.vad && ui.vad.installed ? '已下载' : '未下载（下载任意模型时会自动下载）'}`;
+    ? t('当前服务「{name}」使用模型：{model}。勾选其它已下载模型即可切换（服务会自动重启）', {
+      name: localizeServiceName(active.name),
+      model: selectedModel ? selectedModel.name : (active.model || '—'),
+    })
+    : t('请先在「容器管理」中添加服务');
+  els.vadHint.textContent = ui.vad && ui.vad.installed
+    ? t('共享组件：Silero VAD 已下载')
+    : t('共享组件：Silero VAD 未下载（下载任意模型时会自动下载）');
 
   els.pill.classList.remove('running', 'starting', 'stopped');
   if (active && svc && svc.id === active.id) {
     if (svc.running && svc.healthy) {
       els.pill.classList.add('running');
-      els.pillText.textContent = `运行中 · ${active.name}`;
-      els.statState.textContent = '运行中';
+      els.pillText.textContent = t('运行中 · {name}', { name: localizeServiceName(active.name) });
+      els.statState.textContent = t('运行中');
     } else if (svc.running) {
       els.pill.classList.add('starting');
-      els.pillText.textContent = `启动中 / 不健康 · ${active.name}`;
-      els.statState.textContent = '启动中';
+      els.pillText.textContent = t('启动中 / 不健康 · {name}', { name: localizeServiceName(active.name) });
+      els.statState.textContent = t('启动中');
     } else if (svc.state === 'missing') {
       els.pill.classList.add('stopped');
-      els.pillText.textContent = `未部署 · ${active.name}`;
-      els.statState.textContent = '未部署';
+      els.pillText.textContent = t('未部署 · {name}', { name: localizeServiceName(active.name) });
+      els.statState.textContent = t('未部署');
     } else {
       els.pill.classList.add('stopped');
-      els.pillText.textContent = `已停止 · ${active.name}`;
-      els.statState.textContent = '已停止';
+      els.pillText.textContent = t('已停止 · {name}', { name: localizeServiceName(active.name) });
+      els.statState.textContent = t('已停止');
     }
     els.statCpu.textContent = svc.cpu || '—';
     els.statMem.textContent = svc.memUsage || '—';
     els.statModels.textContent = fmtBytes(storage.modelsBytes);
     els.statImage.textContent = fmtBytes(storage.imageBytes);
     els.statDisk.textContent = fmtBytes(storage.diskFreeBytes);
-    els.serviceHint.textContent = `服务地址 ${svc.url} · 容器 ${svc.container} · 模型 ${svc.modelName || svc.model || '—'}`;
+    els.serviceHint.textContent = t('服务地址 {url} · 容器 {container} · 模型 {model}', {
+      url: svc.url,
+      container: svc.container,
+      model: svc.modelName || svc.model || '—',
+    });
   } else {
     els.pill.classList.add('stopped');
-    els.pillText.textContent = '未配置服务';
+    els.pillText.textContent = t('未配置服务');
     els.statState.textContent = '—';
     els.statCpu.textContent = '—';
     els.statMem.textContent = '—';
     els.statModels.textContent = '—';
     els.statImage.textContent = '—';
     els.statDisk.textContent = '—';
-    els.serviceHint.textContent = '请添加一个 ASR 服务并安装环境';
+    els.serviceHint.textContent = t('请添加一个 ASR 服务并安装环境');
   }
 
   applyServiceUI();
@@ -754,19 +781,19 @@ function onState(msg) {
   if (ui.recording && !wasRecording) {
     els.text.value = '';
     updateCharCount();
-    els.recordStatus.textContent = '正在录音并实时识别…';
-    els.recordSub.textContent = '再次点击按钮停止录音，停止后自动复制完整文本';
+    els.recordStatus.textContent = t('正在录音并实时识别…');
+    els.recordSub.textContent = t('再次点击按钮停止录音，停止后自动复制完整文本');
     setTimerRunning(true);
   } else if (!ui.recording && wasRecording) {
     setTimerRunning(false);
     if (ui.transcribing) {
-      els.recordStatus.textContent = '录音结束，正在转写完整音频…';
-      els.recordSub.textContent = '请稍候';
+      els.recordStatus.textContent = t('录音结束，正在转写完整音频…');
+      els.recordSub.textContent = t('请稍候');
     }
   }
   if (!ui.recording && !ui.transcribing) {
-    els.recordStatus.textContent = '点击按钮开始录音，识别结果会实时显示在下方';
-    els.recordSub.textContent = '停止录音后自动复制到剪贴板';
+    els.recordStatus.textContent = t('点击按钮开始录音，识别结果会实时显示在下方');
+    els.recordSub.textContent = t('停止录音后自动复制到剪贴板');
     setTimerRunning(false);
   }
   applyRecordingUI();
@@ -774,13 +801,13 @@ function onState(msg) {
 
 function onPartial(msg) {
   if (msg.paused) {
-    els.recordStatus.textContent = '音频较长，实时预览已暂停（停止后仍会完整识别）';
+    els.recordStatus.textContent = t('音频较长，实时预览已暂停（停止后仍会完整识别）');
     return;
   }
   if (typeof msg.text === 'string' && ui.recording) {
     els.text.value = msg.text;
     updateCharCount();
-    els.recordStatus.textContent = msg.text ? '实时识别中…' : '正在聆听…';
+    els.recordStatus.textContent = msg.text ? t('实时识别中…') : t('正在聆听…');
   }
 }
 
@@ -790,14 +817,14 @@ function onFinal(msg) {
   setTimerRunning(false);
   els.text.readOnly = false;
   if (msg.error) {
-    toast(`转写失败：${msg.error}`);
-    els.recordStatus.textContent = '转写失败';
+    toast(t('转写失败：{err}', { err: msg.error }));
+    els.recordStatus.textContent = t('转写失败');
   } else {
     els.text.value = msg.text || '';
     updateCharCount();
-    els.recordStatus.textContent = msg.text ? '转写完成，可直接编辑' : '未识别到语音';
-    els.recordSub.textContent = '停止录音后自动复制到剪贴板';
-    if (msg.copied) toast('转写完成，已复制到剪贴板');
+    els.recordStatus.textContent = msg.text ? t('转写完成，可直接编辑') : t('未识别到语音');
+    els.recordSub.textContent = t('停止录音后自动复制到剪贴板');
+    if (msg.copied) toast(t('转写完成，已复制到剪贴板'));
   }
   applyRecordingUI();
 }
@@ -883,7 +910,7 @@ els.btnInstall.addEventListener('click', () => {
 
 function resetUninstallConfirm() {
   ui.uninstallConfirmUntil = 0;
-  els.btnUninstall.textContent = '卸载环境';
+  els.btnUninstall.textContent = t('卸载环境');
   if (ui.uninstallTimer) {
     clearTimeout(ui.uninstallTimer);
     ui.uninstallTimer = 0;
@@ -899,7 +926,7 @@ els.btnUninstall.addEventListener('click', () => {
     return;
   }
   ui.uninstallConfirmUntil = now + 4000;
-  els.btnUninstall.textContent = '再次点击确认卸载';
+  els.btnUninstall.textContent = t('再次点击确认卸载');
   ui.uninstallTimer = setTimeout(() => {
     resetUninstallConfirm();
   }, 4000);
@@ -936,7 +963,7 @@ els.btnAiSummarize.addEventListener('click', () => {
   if (ui.aiBusy || ui.recording || ui.transcribing) return;
   const text = els.text.value.trim();
   if (!text) {
-    toast('文本框为空，没有可总结的内容');
+    toast(t('文本框为空，没有可总结的内容'));
     return;
   }
   ui.aiBusy = true;
@@ -961,7 +988,7 @@ els.btnLlmInstall.addEventListener('click', () => {
 
 function resetLlmUninstallConfirm() {
   ui.llmUninstallConfirmUntil = 0;
-  els.btnLlmUninstall.textContent = '卸载环境';
+  els.btnLlmUninstall.textContent = t('卸载环境');
   if (ui.llmUninstallTimer) {
     clearTimeout(ui.llmUninstallTimer);
     ui.llmUninstallTimer = 0;
@@ -977,7 +1004,7 @@ els.btnLlmUninstall.addEventListener('click', () => {
     return;
   }
   ui.llmUninstallConfirmUntil = now + 4000;
-  els.btnLlmUninstall.textContent = '再次点击确认卸载';
+  els.btnLlmUninstall.textContent = t('再次点击确认卸载');
   ui.llmUninstallTimer = setTimeout(resetLlmUninstallConfirm, 4000);
 });
 
@@ -991,7 +1018,7 @@ els.btnRecord.addEventListener('click', () => {
     native('stop-record');
   } else {
     if (!ui.serviceRunning) {
-      toast('选中的 ASR 服务未启动，请先启动服务');
+      toast(t('选中的 ASR 服务未启动，请先启动服务'));
       return;
     }
     native('start-record');
@@ -1001,7 +1028,7 @@ els.btnRecord.addEventListener('click', () => {
 els.btnCopy.addEventListener('click', () => {
   const text = els.text.value;
   if (!text) {
-    toast('没有可复制的文本');
+    toast(t('没有可复制的文本'));
     return;
   }
   native('copy', { text });
@@ -1016,7 +1043,31 @@ els.btnClear.addEventListener('click', () => {
 
 els.text.addEventListener('input', updateCharCount);
 
+/* ---------- 多语言 ---------- */
+
+// 切换语言后：静态文案由 i18n.js 重新翻译，这里负责重绘所有动态内容，
+// 再让后端重发一份 stats（数据本身与语言无关，只是触发一次完整重绘）。
+document.addEventListener('asr-lang-change', () => {
+  ui.serviceSig = '';
+  ui.modelsSig = '';
+  ui.llmSig = '';
+  if (ui.lastStats) {
+    // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
+    onStats(ui.lastStats);
+  } else {
+    renderServices();
+    renderModels();
+    renderLlm();
+    applyRecordingUI();
+    applyServiceUI();
+  }
+  updateCharCount();
+  native('refresh');
+});
+
 document.addEventListener('DOMContentLoaded', () => {
+  i18nInit();
+  i18nBindToggle($('lang-toggle'));
   updateCharCount();
   applyRecordingUI();
   applyServiceUI();

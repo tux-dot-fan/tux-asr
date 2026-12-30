@@ -19,9 +19,10 @@
           </svg>
         </div>
         <div>
-          <div class="side-title">ASR 语音输入法</div>
+          <div class="side-title">语音输入法</div>
           <div class="side-sub">本地离线语音输入</div>
         </div>
+        <button id="lang-toggle" class="lang-btn" type="button" title="切换语言">EN</button>
       </div>
 
       <nav class="nav" id="nav">
@@ -277,10 +278,7 @@
           </div>
         </div>
         <div class="card">
-          <p class="hint">
-            注册一个系统快捷键（GNOME 自定义快捷键）：按下时显示浮窗（录音按钮和识别结果，不抢键盘焦点），
-            再按一次隐藏浮窗并把文本注入到之前的输入框（写入剪贴板后自动 Ctrl+V）。
-          </p>
+          <p class="hint">注册一个系统快捷键（GNOME 自定义快捷键）：按下时显示浮窗（录音按钮和识别结果，不抢键盘焦点），再按一次隐藏浮窗并把文本注入到之前的输入框（写入剪贴板后自动 Ctrl+V）。</p>
           <div class="shortcut-row">
             <input id="shortcut-binding" type="text" value="&lt;Super&gt;&lt;Alt&gt;a" spellcheck="false">
             <button id="btn-shortcut-install" class="btn primary">注册快捷键</button>
@@ -304,6 +302,7 @@
   </div>
 
   <div id="toast" class="toast" role="status"></div>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
