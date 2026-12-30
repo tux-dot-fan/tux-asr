@@ -1982,11 +1982,11 @@ async function aiSummarize(text) {
   const ai = state.ai || loadAiConfig();
   const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(ai.base_url || '');
   if (!ai.api_key && !isLocal) {
-    sendToUI({ type: 'toast', text: '请先在「AI 总结」页填写 API Key 并保存' });
+    sendToUI({ type: 'toast', text: '请先在「AI 校正」页填写 API Key 并保存' });
     return;
   }
   if (!ai.base_url || !ai.model) {
-    sendToUI({ type: 'toast', text: '请先在「AI 总结」页配置 API 地址和模型' });
+    sendToUI({ type: 'toast', text: '请先在「AI 校正」页配置 API 地址和模型' });
     return;
   }
   state.busy.add('ai');
@@ -2229,9 +2229,9 @@ async function uninstallEnvironment(svcId) {
         state.config.active = state.config.services[0] ? state.config.services[0].id : '';
       }
       saveConfig();
-      log('已删除容器、镜像与实例目录，并从服务列表移除（模型库保留，可在「ASR 模型」中管理）');
+      log('已删除容器、镜像与实例目录，并从服务列表移除（模型库保留，可在「ASR 引擎」中管理）');
     } else {
-      log('已移除容器和镜像（默认服务目录保留，可再次安装；模型库在「ASR 模型」中管理）');
+      log('已移除容器和镜像（默认服务目录保留，可再次安装；模型库在「ASR 引擎」中管理）');
     }
     log('环境已卸载');
   } catch (e) {

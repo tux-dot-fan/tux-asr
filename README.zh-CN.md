@@ -42,25 +42,25 @@
   <img src="docs/screenshots/05-overlay.png" width="620" alt="Overlay 浮窗">
 </p>
 
-**② 主界面**：语音输入（同一条链路的面板版，可不唤起浮窗直接用）、以及给浮窗当后台的管理页。
+**② 主界面**：三个工作页 —— **ASR 引擎**（容器 + 模型 + VAD 合在一页）、**输入测试**（面板录音、实时转写、热词测试）、**AI 校正**（云端接口、本地 llama.cpp、智能纠错开关），外加快捷键 / Overlay、历史、日志。
 
-| 语音输入（面板录音 + 实时转写） | 容器管理（选服务 / 启停 / 资源占用） |
+| 输入测试（面板录音 + 实时转写 + 热词） | ASR 引擎（容器、模型、VAD） |
 |---|---|
-| ![语音输入](docs/screenshots/03-voice-input.png) | ![容器管理](docs/screenshots/01-containers.png) |
+| ![输入测试](docs/screenshots/02-input-test.png) | ![ASR 引擎](docs/screenshots/01-engine.png) |
 
-| ASR 模型（切换模型 + 下载进度 + VAD 参数） | 快捷键 / Overlay 设置 |
+| AI 校正（接口 + 本地 LLM + 纠错） | 快捷键 / Overlay 设置 |
 |---|---|
-| ![ASR 模型](docs/screenshots/02-models.png) | ![快捷键](docs/screenshots/04-shortcut.png) |
+| ![AI 校正](docs/screenshots/03-ai.png) | ![快捷键](docs/screenshots/04-shortcut.png) |
 
-| AI 总结（OpenAI 兼容接口） | 英文界面（`EN / 中文` 一键切换） |
+| 英文界面（`EN / 中文` 一键切换） | |
 |---|---|
-| ![AI 总结](docs/screenshots/06-ai.png) | ![English UI](docs/screenshots/en/01-containers.png) |
+| ![English UI — ASR engine](docs/screenshots/en/01-engine.png) | ![English UI — AI correction](docs/screenshots/en/03-ai.png) |
 
 > 截图为界面示意（示例数据），实际显示的服务器、模型与统计数据取决于本机状态。
 
 **历史** —— 每次转写都存在本地，可重新复制或注入：
 
-![历史记录](docs/screenshots/07-history.png)
+![历史记录](docs/screenshots/06-history.png)
 
 ## 多语言
 
@@ -72,15 +72,19 @@
 
 ## 界面结构（左侧导航 → 右侧详情）
 
-### 容器管理
+### ASR 引擎 —— 容器、模型与 VAD
+
+侧栏的 **ASR 引擎** 页把原来的「容器管理」和「ASR 模型」两页合在了一起：
+
+**容器**
 - 服务列表：可配置多个 ASR 服务（独立端口 / 容器 / 镜像 / 目录），点选切换当前服务
 - 添加服务：填名称 + 端口 → 在 `~/.local/share/asr-app/services/<id>` 生成实例（模板来自 `template/`）
 - 启动 / 停止选中服务；每 2.5 秒刷新：状态、健康检查、CPU、内存、模型存储、镜像占用、磁盘剩余
 - 安装环境：确保选中模型（及共享 VAD）已下载 → 构建镜像 → 启动，构建输出实时显示在日志
-- 卸载环境：删除容器和镜像；添加的服务还会删实例目录并从列表移除（模型库保留，在「ASR 模型」中管理）
+- 卸载环境：删除容器和镜像；添加的服务还会删实例目录并从列表移除（模型库保留，在同一页「ASR 引擎」里管理）
 - 默认服务实例目录 `~/.local/share/asr-app/services/sherpa-asr`（可用 `ASR_SERVICE_DIR` 覆盖）
 
-### ASR 模型
+#### 模型
 - 模型库目录 `~/.local/share/asr-app/models/`，每个模型一个子目录；共享 `silero_vad.onnx`
 - 模型列表（可展开/收起查看描述、文件、大小、状态）：
   | id | 名称 | 类型 | 大小(int8) | 说明 |
@@ -105,7 +109,9 @@
   - 保存后重新生成 compose 并重启运行中的容器；服务代码有变化时会先重新构建镜像
 - 旧版放在 `services/.../models` 的模型会在启动时用硬链接迁移到共享模型库（不额外占空间）
 
-### 语音输入
+### 输入测试
+
+**输入测试** 页用来在面板里走通整条链路（上方截图里页面底部就是热词卡片）：
 - 点击「开始录音」：`pw-record` 录制 16kHz 单声道 PCM
 - 录音中每 1.5 秒把已录音频送去识别，文本实时上屏；再次点击停止做完整识别，文本自动复制到剪贴板（`wl-copy`）
 - 停止后文本框可编辑，「复制文本」再次复制编辑后的内容；超过 45 秒暂停实时预览，最终仍完整识别
@@ -118,18 +124,20 @@
 - 每条显示时间和来源（浮窗 / 面板），带「复制」和「注入」按钮；注入走和浮窗相同的剪贴板 + `ydotool` 路径
 - 「清空历史」需要点第二次确认才会清空
 
-### AI 总结
+### AI 校正 —— 接口、总结提示词、转写纠错、本地 LLM
+
+**AI 校正** 页把 OpenAI 兼容接口设置、总结提示词、转写智能纠错开关和本地 llama.cpp 容器合在了一起：
 - 配置页（保存在 `~/.config/asr-app/ai.json`，权限 600）：
   - API 地址（OpenAI 兼容，默认 `https://api.deepseek.com/v1`）
   - 模型名（默认 `deepseek-chat`）
   - API Key（保存后不在页面回显，留空表示保持不变）
   - 总结提示词（作为 system 消息）
-- 在「语音输入」页点击「AI 总结」按钮：把文本框内容作为 user 消息发送到
+- 在「输入测试」页点击「AI 总结」按钮：把文本框内容作为 user 消息发送到
   `<API 地址>/chat/completions`（JSON，`temperature=0.3`），把返回的
   `choices[0].message.content` 写入文本框并自动复制到剪贴板，可继续编辑或再次复制
 - 请求用 `curl` 发送，结果为空、HTTP 非 2xx 或返回 `error` 时会在页面提示失败原因
 - **转写智能纠错**（AI 面板里的卡片）：打开后每次最终转写都会按最小修正提示词发给同一接口（纠同音错字、术语、标点，不许改写）；词典词条作为词汇表一起给模型；回复超过原文约 3 倍直接丢弃，避免模型乱扩写；失败时保留原文。开启后每次多等 0.5–2 秒
-- 本地接口：用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`127.0.0.1:8080`）跑 `Qwen3-0.6B`（约 378 MB）或 `Qwen3-1.7B`（约 1.03 GB），再点「用本地 LLM 做 AI 总结」一键切换
+- 本地接口：用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`127.0.0.1:8080`）跑 `Qwen3-0.6B`（约 378 MB）或 `Qwen3-1.7B`（约 1.03 GB），再点「设为 AI 接口」一键切换
 
 ### 快捷键 / Overlay
 - 在 GNOME 自定义快捷键中注册一条命令（`gsettings`，默认 `<Super><Alt>a`），命令为 `overlay-toggle.sh`
@@ -186,16 +194,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.3.2-1_all.deb
+sudo apt install ./tux-asr_0.4.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.3.2-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.4.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.3.2-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.4.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.3.2.tar.gz && cd tux-asr-0.3.2 && ./launch.sh
+tar -xzf tux-asr-0.4.0.tar.gz && cd tux-asr-0.4.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -210,7 +218,7 @@ tar -xzf tux-asr-0.3.2.tar.gz && cd tux-asr-0.3.2 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **139 KB**（`tux-asr_0.3.2-1_all.deb`），`.rpm` 153 KB，Arch 包 143 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **139 KB**（`tux-asr_0.4.0-1_all.deb`），`.rpm` 153 KB，Arch 包 143 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -218,7 +226,7 @@ tar -xzf tux-asr-0.3.2.tar.gz && cd tux-asr-0.3.2 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.3.2-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.4.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

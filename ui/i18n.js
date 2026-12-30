@@ -23,8 +23,10 @@ const I18N_STRINGS = {
     'ASR 语音输入法': 'ASR Voice Input',
     '语音输入法': 'Voice Input',
     '本地离线语音输入': 'Offline dictation',
-    '容器管理': 'Containers',
-    'ASR 模型': 'ASR Models',
+    'ASR 引擎': 'ASR engine',
+    'ASR 模型': 'ASR models',
+    '输入测试': 'Input test',
+    'AI 校正': 'AI correction',
     '语音输入': 'Voice Input',
     'AI 总结': 'AI Summary',
     '本地 LLM': 'Local LLM',
@@ -35,6 +37,7 @@ const I18N_STRINGS = {
 
     /* 容器管理 */
     '添加/选择 ASR 容器，启停并查看资源占用': 'Add / select an ASR container, start or stop it, and watch resource usage',
+    '管理本地 ASR 服务（容器）与模型：启停服务、看资源占用，下载/切换模型并调 VAD 参数': 'Manage the local ASR service (container) and its models: start/stop, resource usage, model downloads/switching and VAD parameters',
     '刷新': 'Refresh',
     '立即刷新状态': 'Refresh now',
     '容器列表': 'Containers',
@@ -126,9 +129,11 @@ const I18N_STRINGS = {
     '用于：{list}': 'used by: {list}',
     '当前服务「{name}」使用模型：{model}。勾选其它已下载模型即可切换（服务会自动重启）': 'Service "{name}" is using: {model}. Check another downloaded model to switch (the service restarts automatically)',
     '请先在「容器管理」中添加服务': 'Add a service on the Containers page first',
+    '请先在「ASR 引擎」中添加服务': 'Add a service on the ASR engine page first',
 
     /* 语音输入 */
     '录音并实时识别，停止后自动复制文本，可编辑后再复制': 'Record with live transcription; the text is copied on stop and stays editable',
+    '录音并实时识别，停止后自动复制文本；下方配置热词 / 替换词典，可边测边调': 'Record with live transcription; the text is copied on stop; configure hotwords / replacement dictionary below while you test',
     '开始录音': 'Start recording',
     '停止录音': 'Stop recording',
     '取消': 'Cancel',
@@ -162,6 +167,7 @@ const I18N_STRINGS = {
 
     /* AI 总结 */
     '配置大语言模型接口与总结提示词；在「语音输入」页点击「AI 总结」按钮使用': 'Configure an OpenAI-compatible endpoint and the summary prompt; use it via the "AI Summary" button on the Voice Input page',
+    '配置大模型接口（云端 API 或本地 llama.cpp）、总结提示词与转写智能纠错；在「输入测试」页点「AI 总结」按钮使用': 'Configure the model endpoint (cloud API or local llama.cpp), summary prompt and transcript correction; use the "AI Summary" button on the Input test page',
     '模型接口（OpenAI 兼容）': 'Model endpoint (OpenAI-compatible)',
     'API 地址': 'API base URL',
     '模型': 'Model',
@@ -181,9 +187,12 @@ const I18N_STRINGS = {
     '接口地址': 'Endpoint',
     '启动中 / 加载模型…': 'Starting / loading model…',
     '设为 AI 总结接口': 'Use as AI summary backend',
+    '设为 AI 接口': 'Use as AI endpoint',
+    '本地 LLM 运行环境': 'Local LLM runtime',
     'GGUF 模型': 'GGUF models',
     '下载后可勾选使用；模型存放在 ~/.local/share/asr-app/llm/': 'Download to use; models live in ~/.local/share/asr-app/llm/',
     '容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 总结接口：{url}': 'container {container} · image {image} · model {model}{missing}; current AI summary endpoint: {url}',
+    '容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 接口：{url}': 'container {container} · image {image} · model {model}{missing}; current AI endpoint: {url}',
     '（未下载）': ' (not downloaded)',
 
     /* 快捷键 / Overlay */
@@ -272,7 +281,9 @@ const I18N_BACKEND_EXACT = {
     'AI 设置已保存': 'AI settings saved',
     '文本框为空，没有可总结的内容': 'The text box is empty — nothing to summarize',
     '请先在「AI 总结」页填写 API Key 并保存': 'Set and save an API key on the AI Summary page first',
+    '请先在「AI 校正」页填写 API Key 并保存': 'Set and save an API key on the AI correction page first',
     '请先在「AI 总结」页配置 API 地址和模型': 'Configure the API base URL and model on the AI Summary page first',
+    '请先在「AI 校正」页配置 API 地址和模型': 'Configure the API base URL and model on the AI correction page first',
     'AI 总结完成，已复制到剪贴板': 'Summary complete, copied to the clipboard',
     '请先添加或选择一个 ASR 服务': 'Add or select an ASR service first',
     '当前服务已在使用该模型': 'The current service already uses this model',

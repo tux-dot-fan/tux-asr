@@ -44,25 +44,25 @@
   <img src="docs/screenshots/en/05-overlay.png" width="620" alt="Overlay window">
 </p>
 
-**② Main window**: Voice Input (the same pipeline as a panel, usable without the overlay) plus the admin pages backing the overlay.
+**② Main window**: three working pages — **ASR engine** (services + models + VAD in one place), **Input test** (record, live transcript, hotwords) and **AI correction** (cloud endpoint, local llama.cpp, correction toggle) — plus Shortcut/Overlay, History and Logs.
 
-| Voice Input (record in panel + live transcript) | Containers (pick service / start-stop / resources) |
+| Input test (panel recording + live transcript + hotwords) | ASR engine (containers, models, VAD) |
 |---|---|
-| ![Voice Input](docs/screenshots/en/03-voice-input.png) | ![Containers](docs/screenshots/en/01-containers.png) |
+| ![Input test](docs/screenshots/en/02-input-test.png) | ![ASR engine](docs/screenshots/en/01-engine.png) |
 
-| ASR Models (switch model + download + VAD params) | Shortcut / Overlay settings |
+| AI correction (endpoint + local LLM + correction) | Shortcut / Overlay settings |
 |---|---|
-| ![ASR Models](docs/screenshots/en/02-models.png) | ![Shortcut](docs/screenshots/en/04-shortcut.png) |
+| ![AI correction](docs/screenshots/en/03-ai.png) | ![Shortcut](docs/screenshots/en/04-shortcut.png) |
 
-| AI Summary (OpenAI-compatible) | Chinese UI (`EN / 中文` toggle) |
+| Chinese UI (`EN / 中文` toggle) | |
 |---|---|
-| ![AI Summary](docs/screenshots/en/06-ai.png) | ![Chinese UI](docs/screenshots/03-voice-input.png) |
+| ![Chinese UI — ASR engine](docs/screenshots/01-engine.png) | ![Chinese UI — AI correction](docs/screenshots/03-ai.png) |
 
 > Screenshots are UI mock-ups with sample data; real servers, models and numbers depend on your machine.
 
 **History** — every transcript is stored locally and can be copied or injected again:
 
-![History](docs/screenshots/en/07-history.png)
+![History](docs/screenshots/en/06-history.png)
 
 ## Languages
 
@@ -74,15 +74,19 @@ The UI ships with Chinese / English copy. Language resolution order: `localStora
 
 ## UI layout (sidebar → detail pane)
 
-### Containers
+### ASR engine — containers, models & VAD
+
+The sidebar's **ASR engine** page combines what used to be separate Containers and ASR Models pages:
+
+**Containers**
 - Service list: multiple ASR services (separate port / container / image / directory); click to switch the current service
 - Add service: name + port → creates an instance under `~/.local/share/asr-app/services/<id>` (from `template/`)
 - Start / stop the selected service; refreshed every 2.5 s: state, health check, CPU, memory, model storage, image size, free disk
 - Install environment: ensure the selected model (and shared VAD) is downloaded → build image → start; build output streams into Logs
-- Uninstall environment: removes container and image; a service you added also loses its instance directory and is dropped from the list (the model library stays, managed under ASR Models)
+- Uninstall environment: removes container and image; a service you added also loses its instance directory and is dropped from the list (the model library stays, managed on the same ASR engine page)
 - Default service directory: `~/.local/share/asr-app/services/sherpa-asr` (override with `ASR_SERVICE_DIR`)
 
-### ASR Models
+#### Models
 - Model library at `~/.local/share/asr-app/models/`, one subdirectory per model; shared `silero_vad.onnx`
 - Model list (expand to see description, files, size, status):
   | id | name | type | size (int8) | notes |
@@ -96,7 +100,7 @@ The UI ships with Chinese / English copy. Language resolution order: `localStora
 - Download / delete models; a model in use by the service cannot be deleted
 - Download progress shows file name, index, downloaded/total, percentage and speed
 - Pause / resume / cancel while downloading: pause drops the current connection, resume uses `curl -C -`; cancel terminates the download and removes the `.part` file
-- **VAD parameters** (card at the bottom of the Models page, global, saved to `services.json` and applied to all containers):
+- **VAD parameters** (card at the bottom of the ASR engine page, global, saved to `services.json` and applied to all containers):
   - `threshold` (0.01–0.99, default 0.5; lower = more sensitive, higher = more noise-tolerant)
   - `min_silence_duration` (seconds, default 0.4)
   - `min_speech_duration` (seconds, default 0.25)
@@ -105,7 +109,9 @@ The UI ships with Chinese / English copy. Language resolution order: `localStora
   - Saving regenerates the compose file and restarts running containers; the image is rebuilt first if the service code changed
 - Legacy models that lived in `services/.../models` are hard-linked into the shared library on startup (no extra disk usage)
 
-### Voice Input
+### Input test
+
+The **Input test** page is where you exercise the pipeline from the panel (the screenshot above shows it with the hotword card at the bottom):
 - Click "Start recording": `pw-record` captures 16 kHz mono PCM
 - While recording, audio so far is sent for recognition every 1.5 s and the text appears live; click again to stop, run the full transcription and copy the text to the clipboard (`wl-copy`)
 - After stopping the text box is editable; "Copy text" copies the edited content again; live preview pauses after 45 s while the final pass still covers the whole recording
@@ -118,17 +124,19 @@ The UI ships with Chinese / English copy. Language resolution order: `localStora
 - Each row shows time and source (Overlay / Panel) with **Copy** and **Inject** buttons; Inject runs the same clipboard + `ydotool` path as the overlay
 - "Clear history" asks for a second click before wiping the file
 
-### AI Summary
+### AI correction — endpoint, summary prompt, transcript correction, local LLM
+
+The **AI correction** page merges the OpenAI-compatible endpoint settings, the summary prompt, the transcript-correction toggle and the local llama.cpp container:
 - Settings page (stored in `~/.config/asr-app/ai.json`, mode 600):
   - API base URL (OpenAI-compatible, default `https://api.deepseek.com/v1`)
   - model name (default `deepseek-chat`)
   - API key (never echoed back after saving; leave empty to keep the current one)
   - summary prompt (used as the system message)
-- Click "AI Summary" on the Voice Input page: the text box content is sent as the user message to
+- Click "AI Summary" on the Input test page: the text box content is sent as the user message to
   `<API base>/chat/completions` (JSON, `temperature=0.3`), and `choices[0].message.content` is written back into the text box and copied to the clipboard
 - Requests use `curl`; an empty result, non-2xx HTTP status or an `error` field surfaces the failure reason in the UI
 - **Transcript correction** (card in the AI panel): when enabled, every final transcript is sent to the same endpoint with a minimal-fix prompt (homophones, terms, punctuation; never rewrite); the dictionary entries are passed as the vocabulary, and a reply longer than ~3× the input is discarded so a chatty model cannot rewrite your text. Failures fall back to the raw transcript. Adds 0.5–2 s when on
-- Local endpoint: run `Qwen3-0.6B` (~378 MB) or `Qwen3-1.7B` (~1.03 GB) through the `llama.cpp` container (`ghcr.io/ggml-org/llama.cpp:server`, `127.0.0.1:8080`) and click "Use local LLM for AI"
+- Local endpoint: run `Qwen3-0.6B` (~378 MB) or `Qwen3-1.7B` (~1.03 GB) through the `llama.cpp` container (`ghcr.io/ggml-org/llama.cpp:server`, `127.0.0.1:8080`) and click "Use as AI endpoint"
 
 ### Shortcut / Overlay
 - Registers a command in GNOME custom shortcuts (`gsettings`, default `<Super><Alt>a`) running `overlay-toggle.sh`
@@ -184,16 +192,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.3.2-1_all.deb
+sudo apt install ./tux-asr_0.4.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.3.2-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.4.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.3.2-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.4.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.3.2.tar.gz && cd tux-asr-0.3.2 && ./launch.sh
+tar -xzf tux-asr-0.4.0.tar.gz && cd tux-asr-0.4.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -208,7 +216,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~140 KB package is an advantage
 
-The `.deb` is **139 KB** (`tux-asr_0.3.2-1_all.deb`), the `.rpm` 153 KB, the Arch package 143 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **139 KB** (`tux-asr_0.4.0-1_all.deb`), the `.rpm` 153 KB, the Arch package 143 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -216,7 +224,7 @@ The `.deb` is **139 KB** (`tux-asr_0.3.2-1_all.deb`), the `.rpm` 153 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.3.2-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.4.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.

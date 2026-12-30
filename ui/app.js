@@ -663,7 +663,7 @@ function updateLlmUI() {
     els.llmState.textContent = t('已停止');
     els.llmState.style.color = '';
   }
-  els.llmHint.textContent = t('容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 总结接口：{url}', {
+  els.llmHint.textContent = t('容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 接口：{url}', {
     container: llm.container,
     image: llm.image,
     model: llm.modelName,
@@ -814,7 +814,7 @@ function onStats(msg) {
       name: localizeServiceName(active.name),
       model: selectedModel ? selectedModel.name : (active.model || '—'),
     })
-    : t('请先在「容器管理」中添加服务');
+    : t('请先在「ASR 引擎」中添加服务');
   els.vadHint.textContent = ui.vad && ui.vad.installed
     ? t('共享组件：Silero VAD 已下载')
     : t('共享组件：Silero VAD 未下载（下载任意模型时会自动下载）');

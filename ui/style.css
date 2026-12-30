@@ -306,6 +306,13 @@ html[lang="en"] .status-pill {
   font-size: 12px;
 }
 
+/* 页头右侧按钮（刷新 / 清空历史 / 计时器）不换行、不被长副标题挤压 */
+.panel-head > .btn,
+.panel-head > .timer {
+  flex: none;
+  white-space: nowrap;
+}
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);

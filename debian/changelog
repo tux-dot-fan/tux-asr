@@ -1,3 +1,18 @@
+tux-asr (0.4.0-1) unstable; urgency=medium
+
+  * Sidebar reorganized into three working pages:
+    - ASR 引擎 / ASR engine: containers + models + VAD merged (was 容器管理 + ASR 模型)
+    - 输入测试 / Input test: recording, live transcript and the hotword dictionary
+    - AI 校正 / AI correction: OpenAI-compatible endpoint, local llama.cpp container,
+      summary prompt and the transcript-correction toggle in one page
+    - Shortcut / Overlay and Logs unchanged; History keeps its slot
+  * Toasts / logs that named the old pages updated («ASR 引擎», «AI 校正»); the local-LLM
+    button is now "设为 AI 接口 / Use as AI endpoint"
+  * CSS: buttons in .panel-head no longer wrap vertically under long subtitles (Refresh)
+  * README screenshots regenerated and renamed (01-engine, 02-input-test, 03-ai, 06-history)
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 19:10:00 +0800
+
 tux-asr (0.3.2-1) unstable; urgency=medium
 
   * Install/upgrade now stops the running background instance and relaunches the new
