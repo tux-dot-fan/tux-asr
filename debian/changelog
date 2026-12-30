@@ -1,3 +1,18 @@
+tux-asr (0.2.0-1) unstable; urgency=medium
+
+  * Overlay: new Cancel button discards the current dictation without injecting;
+    the user's previous clipboard is restored ~0.6 s after injecting
+    (inject.restoreClipboard, toggle in the Shortcut panel, default on)
+  * History: final transcripts are appended to history.jsonl (last 100); new History
+    panel lists the newest 30 with Copy and re-Inject, two-click clear
+  * Replacement dictionary (Voice Input panel): 'recognised => wanted' rules applied to
+    live previews and final text to fix names, jargon and product names
+  * Background behaviour: closing the main window hides it instead of quitting,
+    sidebar has a Quit item; autostart toggle writes an XDG autostart entry that
+    launches with --hidden; shortcut cold start starts recording before drawing the overlay
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 16:05:00 +0800
+
 tux-asr (0.1.0-1) unstable; urgency=medium
 
   * Initial packaged release: .deb, .rpm, Arch package and tarball built in CI.

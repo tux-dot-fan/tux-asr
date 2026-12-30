@@ -27,6 +27,7 @@
 - 🧠 **模型随你换**：SenseVoiceSmall（多语种、带标点）、Paraformer-zh（最快）、Whisper small，勾选即切换，服务自动重启。
 - ⚙️ **一条命令装好环境**：界面里一键构建镜像、下载模型（支持暂停 / 续传 / 取消），随时看到 CPU、内存、模型存储、磁盘剩余。
 - ✨ **顺手的能力**：转写文本可编辑再复制、一键 AI 总结（OpenAI 兼容接口，也可用本地 Qwen3-0.6B / 1.7B），VAD 参数界面可调。
+- 🧰 **不会丢内容**：浮窗有「取消」按钮，误按快捷键可以整次丢弃、不注入任何文本；注入后自动还回你原来的剪贴板；每次转写都会进本地「历史」，可重新复制或注入；「替换词典」用来纠正人名和术语。
 - 🌏 **中文 / English 双语界面**：跟随系统语言自动选择，品牌区右侧一键切换（见[多语言](#多语言)）。
 - 📦 **60 KB 的原生包**：GTK/WebKit 用发行版自带的、什么都不捆，一个 `.deb` 覆盖 Debian 13+ 与 Ubuntu 24.04+，不用按系统版本挑包（详见[安装](#安装)）。
 
@@ -55,6 +56,10 @@
 | ![AI 总结](docs/screenshots/06-ai.png) | ![English UI](docs/screenshots/en/01-containers.png) |
 
 > 截图为界面示意（示例数据），实际显示的服务器、模型与统计数据取决于本机状态。
+
+**历史** —— 每次转写都存在本地，可重新复制或注入：
+
+![历史记录](docs/screenshots/07-history.png)
 
 ## 多语言
 
@@ -102,6 +107,12 @@
 - 点击「开始录音」：`pw-record` 录制 16kHz 单声道 PCM
 - 录音中每 1.5 秒把已录音频送去识别，文本实时上屏；再次点击停止做完整识别，文本自动复制到剪贴板（`wl-copy`）
 - 停止后文本框可编辑，「复制文本」再次复制编辑后的内容；超过 45 秒暂停实时预览，最终仍完整识别
+- **替换词典**（文本框下方的卡片）：每行一条 `识别结果 => 想要的内容`（`->`、`→` 也可以，`#` 开头是注释），对实时预览和最终结果都生效，用来纠正人名、产品名、术语，不必换更大的模型
+
+### 历史
+- 每次最终转写追加到 `~/.local/share/asr-app/history.jsonl`（保留最近 100 条；面板列出最新 30 条）
+- 每条显示时间和来源（浮窗 / 面板），带「复制」和「注入」按钮；注入走和浮窗相同的剪贴板 + `ydotool` 路径
+- 「清空历史」需要点第二次确认才会清空
 
 ### AI 总结
 - 配置页（保存在 `~/.config/asr-app/ai.json`，权限 600）：
@@ -119,7 +130,10 @@
 - 按快捷键：显示无边框浮窗（不可聚焦、页面拦截键盘），自动开始录音并显示识别结果；
   再按一次（或点 ✕）：停止录音 → 最终转写 → 隐藏浮窗 → `wl-copy` 写剪贴板 → `ydotool` 发 Ctrl+V 注入之前的输入框
 - `ydotool` 不可用时退化为「已复制到剪贴板，请按 Ctrl+V」并弹通知
-- 应用没在运行时按快捷键会启动应用（`ASR_START_OVERLAY=1`）并直接显示浮窗
+- 应用没在运行时按快捷键会启动应用（`ASR_START_OVERLAY=1`）：冷启动会先探测 `/health` 并**先开始录音再画浮窗**，开头那几秒不会丢
+- 浮窗有**取消**按钮（丢弃本次录音/转写，不注入任何文本）和 ✕（关闭并注入）；注入后约 0.6 秒自动还回你原来的剪贴板（本面板可关，配置项 `inject.restoreClipboard`）
+- 关闭主窗口只是隐藏：应用继续在后台运行，快捷键照常可用；侧栏的**退出**才会真正退出
+- **开机自动启动**开关会写入 `~/.config/autostart/local.asrapp.Asr.desktop`，以 `--hidden` 启动（登录后不弹窗，快捷键立即生效）
 
 ### 日志
 - 模型下载、环境安装/卸载、模型切换、构建输出等
@@ -166,16 +180,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.1.0-1_all.deb
+sudo apt install ./tux-asr_0.2.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.1.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.2.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.1.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.2.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
+tar -xzf tux-asr-0.2.0.tar.gz && cd tux-asr-0.2.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -188,7 +202,7 @@ tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **61 KB**（`tux-asr_0.1.0-1_all.deb`），`.rpm` 76 KB，Arch 包 68 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **61 KB**（`tux-asr_0.2.0-1_all.deb`），`.rpm` 76 KB，Arch 包 68 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -196,7 +210,7 @@ tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.1.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.2.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。
@@ -235,6 +249,8 @@ cd tux-asr
 - `~/.cache/asr-app/asr-app.log`：应用自身的启动、激活、overlay、注入、模型/服务操作记录
 - `~/.config/asr-app/services.json`：服务列表、当前服务、每个服务的模型、VAD 参数、快捷键配置
 - `~/.config/asr-app/ai.json`：AI 总结接口与提示词（权限 600）
+- `~/.local/share/asr-app/history.jsonl`：转写历史（100 条）
+- `~/.config/autostart/local.asrapp.Asr.desktop`：开机自启动开关写入的条目
 - 调试：`gtk-launch asr` 模拟桌面入口；`ASR_AUTOTEST` 注入 JS 片段
 
 ## 环境变量（可选）
@@ -263,3 +279,5 @@ cd tux-asr
 - Overlay 在 GNOME Wayland 下没有 layer-shell 可用，是「无边框普通窗口 + 不可聚焦 + 页面拦截键盘」。
 - 文本注入依赖 `ydotool`（需要 `ydotoold` 在运行且用户可访问 `/dev/uinput`）。
 - 本机 `docker` 在 zsh 里被 alias 成了 `podman`，应用内部固定调用 `/usr/bin/docker`。
+- 关闭窗口只是隐藏（后台常驻）；要退出请用侧栏「退出」。
+- 还原剪贴板会在注入前用 `wl-paste` 读取文本（最多 20 万字符）并在注入后写回；剪贴板里是图片或超大内容时不动它。

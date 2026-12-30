@@ -29,6 +29,7 @@
 - 🧠 **Swap models freely**: SenseVoiceSmall (multilingual, punctuated), Paraformer-zh (fastest), Whisper small — pick one with a radio button and the service restarts automatically.
 - ⚙️ **One-command setup in the UI**: build the image and download models from the panel (pause / resume / cancel supported), with live CPU, memory, model storage and free disk.
 - ✨ **Handy extras**: edit the transcript before copying, one-click AI summary (OpenAI-compatible endpoint, or a local Qwen3-0.6B / 1.7B), VAD parameters adjustable in the UI.
+- 🧰 **Nothing gets lost**: Cancel discards a mis-triggered dictation without injecting anything, the previous clipboard is restored after injecting, and every transcript is kept in a local History panel (copy / re-inject). A replacement dictionary fixes names and jargon.
 - 🌏 **Chinese / English UI**: follows the system language automatically, one-click switch in the sidebar header (see [Languages](#languages)).
 - 📦 **A 60 KB native package**: GTK/WebKit come from your distro, nothing is bundled — one `.deb` covers Debian 13+ and Ubuntu 24.04+ with no per-release builds (explained under [Install](#install)).
 
@@ -57,6 +58,10 @@
 | ![AI Summary](docs/screenshots/en/06-ai.png) | ![Chinese UI](docs/screenshots/03-voice-input.png) |
 
 > Screenshots are UI mock-ups with sample data; real servers, models and numbers depend on your machine.
+
+**History** — every transcript is stored locally and can be copied or injected again:
+
+![History](docs/screenshots/en/07-history.png)
 
 ## Languages
 
@@ -102,6 +107,12 @@ The UI ships with Chinese / English copy. Language resolution order: `localStora
 - Click "Start recording": `pw-record` captures 16 kHz mono PCM
 - While recording, audio so far is sent for recognition every 1.5 s and the text appears live; click again to stop, run the full transcription and copy the text to the clipboard (`wl-copy`)
 - After stopping the text box is editable; "Copy text" copies the edited content again; live preview pauses after 45 s while the final pass still covers the whole recording
+- **Replacement dictionary** (card below the editor): one rule per line, `recognised => wanted` (`->` and `→` also work, `#` comments). Rules apply to live previews and the final text, so names, product names and jargon come out right without a bigger model
+
+### History
+- Every final transcript is appended to `~/.local/share/asr-app/history.jsonl` (last 100 entries kept; the panel lists the newest 30)
+- Each row shows time and source (Overlay / Panel) with **Copy** and **Inject** buttons; Inject runs the same clipboard + `ydotool` path as the overlay
+- "Clear history" asks for a second click before wiping the file
 
 ### AI Summary
 - Settings page (stored in `~/.config/asr-app/ai.json`, mode 600):
@@ -117,7 +128,10 @@ The UI ships with Chinese / English copy. Language resolution order: `localStora
 - Registers a command in GNOME custom shortcuts (`gsettings`, default `<Super><Alt>a`) running `overlay-toggle.sh`
 - On key press: show a borderless overlay (unfocusable, page swallows keys), start recording and show the transcript; press again (or click ✕): stop → final transcription → hide overlay → `wl-copy` to clipboard → `ydotool` sends Ctrl+V to inject into the previous field
 - Without `ydotool` it degrades to "Copied to clipboard, press Ctrl+V" plus a notification
-- Pressing the shortcut when the app is not running launches it (`ASR_START_OVERLAY=1`) and shows the overlay right away
+- Pressing the shortcut when the app is not running launches it (`ASR_START_OVERLAY=1`): the cold-start path probes `/health` and starts recording **before** the overlay is drawn, so the first words are not lost
+- The overlay has **Cancel** (discard the recording/transcript, inject nothing) next to ✕ (close and inject); after injecting, the previous clipboard content is restored about 0.6 s later (toggle in this panel, `inject.restoreClipboard`)
+- Closing the main window only hides it: the app stays in the background so the shortcut keeps working. **Quit** in the sidebar exits for real
+- **Start at login** toggle writes `~/.config/autostart/local.asrapp.Asr.desktop`, launching with `--hidden` (no window at login, shortcut ready immediately)
 
 ### Logs
 - Model downloads, environment install/uninstall, model switches, build output, etc.
@@ -164,16 +178,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.1.0-1_all.deb
+sudo apt install ./tux-asr_0.2.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.1.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.2.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.1.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.2.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
+tar -xzf tux-asr-0.2.0.tar.gz && cd tux-asr-0.2.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -186,7 +200,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~60 KB package is an advantage
 
-The `.deb` is **61 KB** (`tux-asr_0.1.0-1_all.deb`), the `.rpm` 76 KB, the Arch package 68 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **61 KB** (`tux-asr_0.2.0-1_all.deb`), the `.rpm` 76 KB, the Arch package 68 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -194,7 +208,7 @@ The `.deb` is **61 KB** (`tux-asr_0.1.0-1_all.deb`), the `.rpm` 76 KB, the Arch 
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.1.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.2.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
@@ -234,6 +248,8 @@ so double-clicking it inside the repo also works.
 - `~/.cache/asr-app/asr-app.log`: app startup, activation, overlay, injection and model/service operations
 - `~/.config/asr-app/services.json`: service list, current service, per-service model, VAD params, shortcut
 - `~/.config/asr-app/ai.json`: AI summary endpoint and prompt (mode 600)
+- `~/.local/share/asr-app/history.jsonl`: transcript history (100 entries)
+- `~/.config/autostart/local.asrapp.Asr.desktop`: written by the autostart toggle
 - Debug: `gtk-launch asr` simulates the desktop entry; `ASR_AUTOTEST` injects a JS snippet
 
 ## Environment variables (optional)
@@ -262,3 +278,5 @@ Server-side (`template/app.py`) env vars generated into the compose file:
 - On GNOME Wayland there is no layer-shell, so the overlay is a borderless normal window that cannot take focus and swallows keys inside the page.
 - Text injection depends on `ydotool` (`ydotoold` running and `/dev/uinput` accessible to the user).
 - On the author's machine `docker` is aliased to `podman` in zsh; the app always calls `/usr/bin/docker`.
+- Closing the window hides the app (background daemon behaviour); use the sidebar **Quit** item to stop it.
+- Clipboard restore reads the clipboard text (up to 200k chars) with `wl-paste` before injecting and writes it back afterwards; if the clipboard holds an image or huge content it is left untouched.
