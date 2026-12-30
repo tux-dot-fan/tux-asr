@@ -24,10 +24,11 @@
 - 🎙 **不用切窗口**：在任何应用里按 `<Super><Alt>a` 弹出浮窗说话，识别完自动写回光标处（写入剪贴板 + `ydotool` 发 Ctrl+V），再按一次快捷键关闭浮窗。
 - ⚡ **普通 CPU 就能轻松跑**：模型都是 int8 量化版，默认 4 线程（`SHERPA_THREADS`），**不需要显卡 / CUDA**，一个几百 MB 的小容器即可，老笔记本也流畅。
 - 🔒 **完全本地**：识别、模型、AI 总结都跑在本机 Docker 容器里，断网可用，语音不出门。
-- 🧠 **模型随你换**：SenseVoiceSmall（多语种、带标点）、Paraformer-zh（最快）、Whisper small，勾选即切换，服务自动重启。
+- 🧠 **模型随你换**：SenseVoiceSmall（多语种、带标点）、Paraformer-zh（最快）、Whisper small、Zipformer zh（解码期热词），勾选即切换，服务自动重启。
 - ⚙️ **一条命令装好环境**：界面里一键构建镜像、下载模型（支持暂停 / 续传 / 取消），随时看到 CPU、内存、模型存储、磁盘剩余。
 - ✨ **顺手的能力**：转写文本可编辑再复制、一键 AI 总结（OpenAI 兼容接口，也可用本地 Qwen3-0.6B / 1.7B），VAD 参数界面可调。
 - 🧰 **不会丢内容**：浮窗有「取消」按钮，误按快捷键可以整次丢弃、不注入任何文本；注入后自动还回你原来的剪贴板；每次转写都会进本地「历史」，可重新复制或注入；「替换词典」用来纠正人名和术语。
+- 🎯 **热词不怕同音字**：词典里只写一个词（如 `长鑫存储`），近音匹配会把同音写法（`长欣存储`）也改过来；换成 Zipformer zh 模型时同一份词表还会作为解码期热词生效；可选「智能纠错」用你自己的接口或本地 Qwen3 对每次转写做最小修正。
 - 🌏 **中文 / English 双语界面**：跟随系统语言自动选择，品牌区右侧一键切换（见[多语言](#多语言)）。
 - 📦 **70 KB 的原生包**：GTK/WebKit 用发行版自带的、什么都不捆，一个 `.deb` 覆盖 Debian 13+ 与 Ubuntu 24.04+，不用按系统版本挑包（详见[安装](#安装)）。
 
@@ -88,6 +89,7 @@
   | `paraformer-zh` | Paraformer-zh | paraformer | ~227MB | 中文非自回归、速度快、无标点 |
   | `paraformer-zh-small` | Paraformer-zh-small | paraformer | ~82MB | 中文轻量版 |
   | `whisper-small` | Whisper small | whisper | ~375MB | 多语种，CPU 较慢，默认中文 |
+  | `zipformer-zh` | Zipformer zh | transducer | ~80MB | 中文、无标点、较慢；唯一支持解码期热词的模型 |
 - 勾选（radio）已下载的模型即切换**当前服务**使用的模型：写入 compose 环境变量，
   若服务代码（`template/app.py`/`Dockerfile`）有变化会先重新构建，然后 `docker compose up -d --force-recreate` 重启服务
 - 下载 / 删除模型；被服务使用的模型不允许删除
@@ -107,7 +109,9 @@
 - 点击「开始录音」：`pw-record` 录制 16kHz 单声道 PCM
 - 录音中每 1.5 秒把已录音频送去识别，文本实时上屏；再次点击停止做完整识别，文本自动复制到剪贴板（`wl-copy`）
 - 停止后文本框可编辑，「复制文本」再次复制编辑后的内容；超过 45 秒暂停实时预览，最终仍完整识别
-- **替换词典**（文本框下方的卡片）：每行一条 `识别结果 => 想要的内容`（`->`、`→` 也可以，`#` 开头是注释），对实时预览和最终结果都生效，用来纠正人名、产品名、术语，不必换更大的模型
+- **替换词典**（文本框下方的卡片）：每行一条 `识别结果 => 想要的内容`（`->`、`→` 也可以，`#` 开头是注释），或**只写一个词当热词**；对实时预览和最终结果都生效
+- **近音匹配**（默认开，卡片里可关）：按无声调拼音把同音片段改成词表里的写法 —— 写上 `长鑫存储`，识别成 `长欣存储`／`长心存储` 也会被纠正（只对纯汉字词条生效，多音字按可能的读音宽松匹配）
+- **解码期热词**：切到 `Zipformer zh` 模型后，词典里的纯汉字词条会写入 `<models>/zipformer-zh/hotwords.txt` 并作为 sherpa-onnx 热词使用（`modified_beam_search`、`modeling_unit=cjkchar`、score 1.5）；容器按文件 mtime 原地重建 recognizer，改完词典即时生效、不用重启服务。其它模型不支持（sherpa-onnx 只有 transducer 模型支持热词）
 
 ### 历史
 - 每次最终转写追加到 `~/.local/share/asr-app/history.jsonl`（保留最近 100 条；面板列出最新 30 条）
@@ -124,6 +128,8 @@
   `<API 地址>/chat/completions`（JSON，`temperature=0.3`），把返回的
   `choices[0].message.content` 写入文本框并自动复制到剪贴板，可继续编辑或再次复制
 - 请求用 `curl` 发送，结果为空、HTTP 非 2xx 或返回 `error` 时会在页面提示失败原因
+- **转写智能纠错**（AI 面板里的卡片）：打开后每次最终转写都会按最小修正提示词发给同一接口（纠同音错字、术语、标点，不许改写）；词典词条作为词汇表一起给模型；回复超过原文约 3 倍直接丢弃，避免模型乱扩写；失败时保留原文。开启后每次多等 0.5–2 秒
+- 本地接口：用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`127.0.0.1:8080`）跑 `Qwen3-0.6B`（约 378 MB）或 `Qwen3-1.7B`（约 1.03 GB），再点「用本地 LLM 做 AI 总结」一键切换
 
 ### 快捷键 / Overlay
 - 在 GNOME 自定义快捷键中注册一条命令（`gsettings`，默认 `<Super><Alt>a`），命令为 `overlay-toggle.sh`
@@ -180,16 +186,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.2.0-1_all.deb
+sudo apt install ./tux-asr_0.3.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.2.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.3.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.2.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.3.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.2.0.tar.gz && cd tux-asr-0.2.0 && ./launch.sh
+tar -xzf tux-asr-0.3.0.tar.gz && cd tux-asr-0.3.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -202,7 +208,7 @@ tar -xzf tux-asr-0.2.0.tar.gz && cd tux-asr-0.2.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **70 KB**（`tux-asr_0.2.0-1_all.deb`），`.rpm` 84 KB，Arch 包 74 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **70 KB**（`tux-asr_0.3.0-1_all.deb`），`.rpm` 84 KB，Arch 包 74 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -210,7 +216,7 @@ tar -xzf tux-asr-0.2.0.tar.gz && cd tux-asr-0.2.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.2.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.3.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

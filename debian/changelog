@@ -1,3 +1,15 @@
+tux-asr (0.3.0-1) unstable; urgency=medium
+
+  * Hotwords: dictionary lines without '=>' are hotwords; new tone-less pinyin pass rewrites
+    homophone windows (ui/pinyin-data.js generated from pypinyin), toggle replacementsFuzzy
+  * AI transcript correction: optional minimal-fix pass using the configured OpenAI-compatible
+    endpoint (cloud or local Qwen3), dictionary words passed as vocabulary, runaway replies rejected
+  * New model zipformer-zh (WenetSpeech zipformer transducer int8, ~80 MB) with decoding-time
+    hotwords: app.py builds modified_beam_search with modeling_unit=cjkchar and reloads when
+    <models>/zipformer-zh/hotwords.txt changes (asr.js syncs CJK-only dictionary entries)
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 17:05:00 +0800
+
 tux-asr (0.2.0-1) unstable; urgency=medium
 
   * Overlay: new Cancel button discards the current dictation without injecting;
