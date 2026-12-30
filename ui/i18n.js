@@ -110,7 +110,7 @@ const I18N_STRINGS = {
     '录音结束，正在转写完整音频…': 'Recording stopped — transcribing the full audio…',
     '请稍候': 'Please wait',
     '音频较长，实时预览已暂停（停止后仍会完整识别）': 'Long audio: live preview paused (the full audio is still transcribed on stop)',
-    '实时识别中…': 'Transcribing…',
+    '实时识别中…': 'Listening…',
     '正在聆听…': 'Listening…',
     '转写完成，可直接编辑': 'Transcription complete — edit directly',
     '未识别到语音': 'No speech detected',
@@ -178,7 +178,7 @@ const I18N_STRINGS = {
 
     /* Overlay 浮窗 */
     '开始 / 停止录音（浮窗）': 'Start / stop recording',
-    '实时识别中… ': 'Transcribing… ',
+    '实时识别中… ': 'Listening… ',
     '再按一次快捷键：关闭并注入文本': 'Press the shortcut again: close and inject the text',
     '再按一次 {binding}：关闭并注入文本': 'Press {binding} again: close and inject the text',
     '正在录音并实时识别…': 'Recording and transcribing…',
@@ -187,7 +187,7 @@ const I18N_STRINGS = {
     '转写完成，再按快捷键关闭并注入': 'Done — press the shortcut again to close and inject',
     '点击按钮开始录音': 'Click the button to record',
     '音频较长，实时预览已暂停': 'Long audio: live preview paused',
-    '实时识别中…{tail}': 'Transcribing…{tail}',
+    '实时识别中…{tail}': 'Listening…{tail}',
     '识别结果…': 'Transcript…',
     '失败：{err}': 'Failed: {err}',
   },
