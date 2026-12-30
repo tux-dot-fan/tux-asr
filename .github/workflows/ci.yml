@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends ./dist/tux-asr_*.deb xvfb
+          apt-get install -y -qq --no-install-recommends ./dist/tux-asr_*.deb xvfb xauth
           echo "--- installed files ---"
           test -x /usr/bin/tux-asr
           test -f /usr/lib/tux-asr/asr.js
@@ -184,7 +184,8 @@ jobs:
           rm -rf /tmp/archbuild && mkdir -p /tmp/archbuild
           git archive --format=tar.gz --prefix="tux-asr-$VER/" -o /tmp/archbuild/"tux-asr-$VER.tar.gz" HEAD
           tar -xzf /tmp/archbuild/"tux-asr-$VER.tar.gz" -C /tmp/archbuild --strip-components=1
-          cp /tmp/archbuild/"tux-asr-$VER.tar.gz" /tmp/archbuild/   # makepkg reuses the local tarball
+          # the tarball is already sitting in /tmp/archbuild (the dir makepkg runs in),
+          # so makepkg reuses it instead of downloading from GitHub
           chown -R builder:builder /tmp/archbuild
           su builder -c 'cd /tmp/archbuild && makepkg -d --noconfirm --nocolor'
           mkdir -p dist
@@ -233,12 +234,12 @@ jobs:
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
             apt-get install -y -qq --no-install-recommends \
-              gjs gir1.2-gtk-4.0 gir1.2-webkit-6.0 gir1.2-adw-1 xvfb curl ca-certificates
+              gjs gir1.2-gtk-4.0 gir1.2-webkit-6.0 gir1.2-adw-1 xvfb xauth curl ca-certificates
           elif command -v dnf >/dev/null; then
-            dnf -y -q install gjs gtk4 webkitgtk6.0 libadwaita xorg-x11-server-Xvfb curl ca-certificates
+            dnf -y -q install gjs gtk4 webkitgtk6.0 libadwaita xorg-x11-server-Xvfb xorg-x11-xauth curl ca-certificates
           else
             pacman -Sy --noconfirm --needed archlinux-keyring
-            pacman -Syu --noconfirm --needed gjs gtk4 webkitgtk-6.0 libadwaita xorg-server-xvfb curl ca-certificates
+            pacman -Syu --noconfirm --needed gjs gtk4 webkitgtk-6.0 libadwaita xorg-server-xvfb xorg-xauth curl ca-certificates
           fi
           curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/asr.js" -o /tmp/asr.js
           xvfb-run -a gjs -m /tmp/asr.js --smoke
