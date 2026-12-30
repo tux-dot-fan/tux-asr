@@ -1,3 +1,11 @@
+tux-asr (0.4.1-1) unstable; urgency=medium
+
+  * Sidebar order: ASR correction (AI 校正) now sits directly under ASR engine;
+    order is ASR 引擎 → AI 校正 → 输入测试 → 历史 → 快捷键 / Overlay → 日志
+  * Screenshots regenerated in both languages to match the new order
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 19:35:00 +0800
+
 tux-asr (0.4.0-1) unstable; urgency=medium
 
   * Sidebar reorganized into three working pages:
