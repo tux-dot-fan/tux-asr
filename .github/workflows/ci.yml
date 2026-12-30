@@ -182,10 +182,9 @@ jobs:
           VER=$(sed -n 's/^pkgver=//p' PKGBUILD)
           useradd -m builder
           rm -rf /tmp/archbuild && mkdir -p /tmp/archbuild
+          # put the tarball where makepkg runs so it reuses it instead of downloading from GitHub
           git archive --format=tar.gz --prefix="tux-asr-$VER/" -o /tmp/archbuild/"tux-asr-$VER.tar.gz" HEAD
-          tar -xzf /tmp/archbuild/"tux-asr-$VER.tar.gz" -C /tmp/archbuild --strip-components=1
-          # the tarball is already sitting in /tmp/archbuild (the dir makepkg runs in),
-          # so makepkg reuses it instead of downloading from GitHub
+          cp PKGBUILD /tmp/archbuild/
           chown -R builder:builder /tmp/archbuild
           su builder -c 'cd /tmp/archbuild && makepkg -d --noconfirm --nocolor'
           mkdir -p dist

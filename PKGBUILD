@@ -16,6 +16,8 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/tux-dot-fan/tux-asr/archive
 sha256sums=('SKIP')
 
 package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
   install -d "$pkgdir/usr/lib/tux-asr/ui" "$pkgdir/usr/lib/tux-asr/template"
   install -d "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
   install -d "$pkgdir/usr/share/icons/hicolor/scalable/apps"
