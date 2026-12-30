@@ -71,6 +71,7 @@
 asr/
 ├── asr.js               # GJS 入口：主窗口/overlay、WebKit 桥接、服务/模型管理、快捷键、注入
 ├── launch.sh            # 桌面入口包装脚本（记录启动环境与输出）
+├── install.sh           # 安装 / 卸载桌面入口（安装时解析真实路径）
 ├── overlay-toggle.sh    # 全局快捷键调用的命令：D-Bus 切换 overlay，未运行则启动应用
 ├── template/            # ASR 运行环境模板
 │   ├── app.py           # FastAPI + sherpa-onnx 服务端（支持 sense_voice / paraformer / whisper）
@@ -90,11 +91,13 @@ asr/
 ## 运行
 
 ```bash
-cd /home/dean/Code/research/asr
-./asr.js
-# 或
-gjs -m asr.js
+git clone git@github.com:tux-dot-fan/tux-asr.git
+cd tux-asr
+./launch.sh        # 或 ./asr.js / gjs -m asr.js
 ```
+
+所有路径都按脚本 / 仓库自身所在目录推导（`readlink -f "$0"`、`import.meta.url`），
+仓库放在任何位置都能直接跑，没有写死的绝对路径。
 
 依赖（本机已具备）：`gjs`、`gir1.2-adw-1`、`gir1.2-webkit-6.0`、`gir1.2-gtk-4.0`、
 `pw-record`（pipewire-bin）、`curl`、`docker`、`wl-copy`、`ydotool`（ydotoold 守护进程）、
@@ -103,15 +106,12 @@ gjs -m asr.js
 ## 安装到应用菜单
 
 ```bash
-mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
-cp asr.desktop ~/.local/share/applications/asr.desktop
-cp asr.svg ~/.local/share/icons/hicolor/scalable/apps/asr.svg
-chmod +x ~/.local/share/applications/asr.desktop
-update-desktop-database ~/.local/share/applications 2>/dev/null || true
-gio set ~/.local/share/applications/asr.desktop metadata::trusted true
+./install.sh              # 安装到应用菜单（~/.local/share/applications/asr.desktop）
+./install.sh --uninstall  # 卸载
 ```
 
-`asr.desktop` 的 `Exec` 调用 `/home/dean/Code/research/asr/launch.sh`。
+`install.sh` 在安装时解析出仓库的真实路径，写进安装后的 `.desktop`（`Exec` / `Path`）与图标。
+仓库里的 `asr.desktop` 直接用 `%k`（桌面文件自身路径）推导脚本目录，所以在仓库里双击也能启动。
 
 ## 日志与配置
 
