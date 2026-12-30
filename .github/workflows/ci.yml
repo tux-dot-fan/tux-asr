@@ -240,7 +240,9 @@ jobs:
             pacman -Sy --noconfirm --needed archlinux-keyring
             pacman -Syu --noconfirm --needed gjs gtk4 webkitgtk-6.0 libadwaita xorg-server-xvfb xorg-xauth curl ca-certificates
           fi
+          mkdir -p /tmp/ui
           curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/asr.js" -o /tmp/asr.js
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/ui/pinyin-data.js" -o /tmp/ui/pinyin-data.js
           xvfb-run -a gjs -m /tmp/asr.js --smoke
 
   # ---------------------------------------------------------------------
