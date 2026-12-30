@@ -1,3 +1,22 @@
+tux-asr (0.5.0-1) unstable; urgency=medium
+
+  * Dependency check + guided setup on the ASR engine page:
+    - every refresh probes Docker in four stages (binary, docker info / daemon,
+      permission on the socket, docker compose v2 plugin) and checks ydotool
+    - when Docker is missing/unusable a banner explains the problem, shows a
+      copyable per-distro command (Debian/Ubuntu, Fedora, Arch) and offers a
+      one-click fix via pkexec (installs docker + compose plugin, enables the
+      daemon, adds the user to the docker group and grants a temporary ACL on
+      /var/run/docker.sock); output streams to Logs
+    - ydotool has a separate non-blocking banner (clipboard fallback)
+    - sidebar status pill names the cause (Docker not installed / not running /
+      no permission / compose plugin missing)
+    - unknown distros or missing pkexec hide the button and keep the manual command
+  * i18n: all new banner strings translated (zh/en); README (en/zh) documents
+    the guide, adds 07-deps screenshots
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 20:05:00 +0800
+
 tux-asr (0.4.1-1) unstable; urgency=medium
 
   * Sidebar order: ASR correction (AI 校正) now sits directly under ASR engine;

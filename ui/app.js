@@ -22,6 +22,19 @@ const els = {
   statImage: $('stat-image'),
   statDisk: $('stat-disk'),
   serviceHint: $('service-hint'),
+  depWarn: $('dep-warn'),
+  depTitle: $('dep-title'),
+  depDetail: $('dep-detail'),
+  depText: $('dep-text'),
+  depCmd: $('dep-cmd'),
+  btnDepFix: $('btn-dep-fix'),
+  btnDepCopy: $('btn-dep-copy'),
+  depNote: $('dep-note'),
+  depWarnYdotool: $('dep-warn-ydotool'),
+  depYdotoolCmd: $('dep-ydotool-cmd'),
+  btnDepYdotoolFix: $('btn-dep-ydotool-fix'),
+  btnDepYdotoolCopy: $('btn-dep-ydotool-copy'),
+  depYdotoolNote: $('dep-ydotool-note'),
   modelList: $('model-list'),
   modelsHint: $('models-hint'),
   vadHint: $('vad-hint'),
@@ -732,6 +745,69 @@ function renderHistory() {
 
 /* ---------- 状态更新 ---------- */
 
+/* ---------- 依赖检查（Docker / ydotool）引导 ---------- */
+
+const DEP_INFO = {
+  missing: {
+    title: '未检测到 Docker',
+    text: '识别引擎（sherpa-onnx）和本地 LLM 都运行在 Docker 容器里，所以要先装好 Docker 才能启动服务。点「一键安装 Docker」会弹出管理员密码窗口，自动安装 Docker、启动服务并把当前用户加入 docker 组；也可以复制命令到终端手动执行。',
+    btn: '一键安装 Docker',
+    pill: '未安装 Docker',
+  },
+  daemon: {
+    title: 'Docker 已安装，但服务没有运行',
+    text: 'Docker 守护进程没有启动（或无法连接）。点下面按钮启动它并设为开机自启；也可以复制命令手动执行。',
+    btn: '启动 Docker 服务',
+    pill: 'Docker 未运行',
+  },
+  permission: {
+    title: '当前用户无权访问 Docker',
+    text: '识别服务需要当前用户直接调用 docker。点下面按钮会把当前用户加入 docker 组，并临时给 docker.sock 授权以便立即生效（重新登录后永久生效）；也可以复制命令手动执行。',
+    btn: '修复权限',
+    pill: '无 Docker 权限',
+  },
+  compose: {
+    title: '缺少 Docker Compose 插件',
+    text: 'Docker 已就绪，但缺少 docker compose 插件（构建和启动容器需要它）。点下面按钮安装，或复制命令手动执行。',
+    btn: '安装 Compose 插件',
+    pill: '缺少 Compose 插件',
+  },
+};
+
+function renderDeps(deps) {
+  if (!deps || !els.depWarn) return;
+  ui.deps = deps;
+  const d = deps.docker || { ok: true };
+  if (d.ok) {
+    els.depWarn.hidden = true;
+  } else {
+    const info = DEP_INFO[d.reason] || DEP_INFO.missing;
+    els.depWarn.hidden = false;
+    els.depTitle.textContent = t(info.title);
+    els.depText.textContent = t(info.text);
+    els.depCmd.textContent = d.cmd || '';
+    els.depDetail.textContent = d.detail ? t('错误：{detail}', { detail: d.detail }) : (deps.distro && deps.distro.name ? deps.distro.name : '');
+    els.btnDepFix.hidden = !d.canAuto;
+    els.btnDepFix.disabled = Boolean(deps.busy);
+    els.btnDepFix.textContent = deps.busy ? t('安装中…（日志里有进度）') : t(info.btn);
+    els.depNote.textContent = d.canAuto ? t('需要管理员密码') : t('当前系统无法自动安装，请复制命令手动执行');
+  }
+
+  const y = deps.ydotool || { ok: true };
+  if (els.depWarnYdotool) {
+    if (y.ok) {
+      els.depWarnYdotool.hidden = true;
+    } else {
+      els.depWarnYdotool.hidden = false;
+      els.depYdotoolCmd.textContent = y.cmd || '';
+      els.btnDepYdotoolFix.hidden = !y.canAuto;
+      els.btnDepYdotoolFix.disabled = Boolean(deps.busy);
+      els.btnDepYdotoolFix.textContent = (deps.busy && deps.busyTarget === 'ydotool') ? t('安装中…（日志里有进度）') : t('安装 ydotool');
+      els.depYdotoolNote.textContent = y.canAuto ? t('需要管理员密码') : t('当前系统无法自动安装，请复制命令手动执行');
+    }
+  }
+}
+
 function onStats(msg) {
   ui.lastStats = msg;
   ui.services = Array.isArray(msg.services) ? msg.services : [];
@@ -858,6 +934,16 @@ function onStats(msg) {
     els.statImage.textContent = '—';
     els.statDisk.textContent = '—';
     els.serviceHint.textContent = t('请添加一个 ASR 服务并安装环境');
+  }
+
+  renderDeps(msg.deps);
+
+  // Docker 不可用时，侧栏状态胶囊直接说明原因（否则只显示服务已停止，用户不知道是 Docker 的问题）
+  if (msg.deps && msg.deps.docker && !msg.deps.docker.ok) {
+    const info = DEP_INFO[msg.deps.docker.reason] || DEP_INFO.missing;
+    els.pill.classList.remove('running', 'starting');
+    els.pill.classList.add('stopped');
+    els.pillText.textContent = t(info.pill);
   }
 
   applyServiceUI();
@@ -1097,6 +1183,20 @@ els.btnVadApply.addEventListener('click', () => {
     max_speech_duration: els.vadMaxSpeech.value,
     auto_gain: els.vadAutoGain.checked,
   });
+});
+
+els.btnDepFix.addEventListener('click', () => native('deps:fix'));
+
+els.btnDepCopy.addEventListener('click', () => {
+  const cmd = els.depCmd.textContent.trim();
+  if (cmd) native('copy', { text: cmd });
+});
+
+els.btnDepYdotoolFix.addEventListener('click', () => native('deps:fix-ydotool'));
+
+els.btnDepYdotoolCopy.addEventListener('click', () => {
+  const cmd = els.depYdotoolCmd.textContent.trim();
+  if (cmd) native('copy', { text: cmd });
 });
 
 els.btnAiSave.addEventListener('click', () => {

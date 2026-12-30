@@ -75,6 +75,34 @@
           <button id="btn-refresh" class="btn ghost" title="立即刷新状态">刷新</button>
         </div>
 
+        <div class="card dep-card" id="dep-warn" hidden>
+          <div class="card-head">
+            <h3 id="dep-title">未检测到 Docker</h3>
+            <span class="hint" style="margin:0" id="dep-detail"></span>
+          </div>
+          <p class="hint" id="dep-text"></p>
+          <pre class="cmd-block" id="dep-cmd"></pre>
+          <div class="btn-row wrap" style="margin-top:10px">
+            <button id="btn-dep-fix" class="btn primary">一键安装 Docker</button>
+            <button id="btn-dep-copy" class="btn ghost">复制命令</button>
+            <span class="hint" style="margin:0" id="dep-note"></span>
+          </div>
+        </div>
+
+        <div class="card dep-card dep-info" id="dep-warn-ydotool" hidden>
+          <div class="card-head">
+            <h3>文本注入组件 ydotool 未安装</h3>
+            <span class="hint" style="margin:0">不影响识别</span>
+          </div>
+          <p class="hint">识别结果目前只会复制到剪贴板，需要你手动按 Ctrl+V 粘贴；安装 ydotool 并让 ydotoold 运行后，关闭浮窗即可把文字直接注入当前输入框。</p>
+          <pre class="cmd-block" id="dep-ydotool-cmd"></pre>
+          <div class="btn-row wrap" style="margin-top:10px">
+            <button id="btn-dep-ydotool-fix" class="btn primary">安装 ydotool</button>
+            <button id="btn-dep-ydotool-copy" class="btn ghost">复制命令</button>
+            <span class="hint" style="margin:0" id="dep-ydotool-note"></span>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <h3>容器列表</h3>

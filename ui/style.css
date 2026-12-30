@@ -321,6 +321,29 @@ html[lang="en"] .status-pill {
   box-shadow: var(--shadow);
 }
 
+/* ---------- 依赖检查 / 安装引导卡片 ---------- */
+.dep-card {
+  border-left: 4px solid var(--warn);
+}
+
+.dep-card.dep-info {
+  border-left-color: var(--primary);
+}
+
+.cmd-block {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--bg-accent);
+  border-radius: 9px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+
 .card-head {
   display: flex;
   align-items: center;

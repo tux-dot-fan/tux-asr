@@ -384,6 +384,227 @@ function runCommandStream(argv, onLine) {
   });
 }
 
+/* ------------------------------ 依赖检查与引导（Docker / ydotool） ------------------------------ */
+
+function readOsRelease() {
+  try {
+    const [ok, bytes] = GLib.file_get_contents('/etc/os-release');
+    if (!ok) return {};
+    const text = new TextDecoder().decode(bytes);
+    const out = {};
+    for (const line of text.split('\n')) {
+      const m = /^([A-Z_]+)=(.*)$/.exec(line.trim());
+      if (m) out[m[1]] = m[2].replace(/^"|"$/g, '');
+    }
+    return out;
+  } catch (e) {
+    return {};
+  }
+}
+
+function detectDistro() {
+  const os = readOsRelease();
+  const id = (os.ID || '').toLowerCase();
+  const like = (os.ID_LIKE || '').toLowerCase();
+  const all = `${id} ${like}`;
+  let family = 'unknown';
+  if (/\b(debian|ubuntu|linuxmint|pop|zorin|kali|deepin|raspbian|elementary|devuan)\b/.test(all)) family = 'debian';
+  else if (/\b(fedora|rhel|centos|rocky|almalinux|ol|nobara)\b/.test(all)) family = 'fedora';
+  else if (/\b(arch|manjaro|endeavouros|garuda)\b/.test(all)) family = 'arch';
+  return { id, name: os.PRETTY_NAME || id || 'Linux', family };
+}
+
+function hasProgram(name) {
+  return Boolean(GLib.find_program_in_path(name));
+}
+
+/** 当前桌面用户名（pkexec 提权时仍用它把用户加进 docker 组）。 */
+function currentUserName() {
+  return String(GLib.get_user_name() || 'user').replace(/[^A-Za-z0-9._-]/g, '');
+}
+
+/** 各发行版家族的安装/修复命令：script 给 pkexec 跑（不带 sudo），manual 显示给用户复制。 */
+function depPlan(distro, user) {
+  const u = user || 'user';
+  if (distro.family === 'debian') {
+    return {
+      dockerInstall: {
+        script: 'export DEBIAN_FRONTEND=noninteractive; apt-get update; '
+          + 'apt-get install -y docker.io || apt-get install -y docker-ce; '
+          + 'apt-get install -y docker-compose-v2 || apt-get install -y docker-compose-plugin || true; '
+          + `systemctl enable --now docker; usermod -aG docker ${u}; `
+          + `setfacl -m u:${u}:rw /var/run/docker.sock || true`,
+        manual: 'sudo apt-get install -y docker.io docker-compose-v2 && sudo systemctl enable --now docker && '
+          + `sudo usermod -aG docker ${u}`,
+      },
+      composeInstall: {
+        script: 'apt-get install -y docker-compose-v2 || apt-get install -y docker-compose-plugin',
+        manual: 'sudo apt-get install -y docker-compose-v2',
+      },
+      daemonStart: { script: 'systemctl enable --now docker', manual: 'sudo systemctl enable --now docker' },
+      permissionFix: {
+        script: `usermod -aG docker ${u}; setfacl -m u:${u}:rw /var/run/docker.sock || true`,
+        manual: `sudo usermod -aG docker ${u}   # 然后注销重新登录（或让 docker.sock 对当前用户可写）`,
+      },
+      ydotoolInstall: { script: 'apt-get install -y ydotool', manual: 'sudo apt-get install -y ydotool' },
+    };
+  }
+  if (distro.family === 'fedora') {
+    return {
+      dockerInstall: {
+        script: 'dnf install -y moby-engine docker-compose || dnf install -y docker-ce docker-compose-plugin || true; '
+          + `systemctl enable --now docker; usermod -aG docker ${u}; `
+          + `setfacl -m u:${u}:rw /var/run/docker.sock || true`,
+        manual: 'sudo dnf install -y moby-engine docker-compose && sudo systemctl enable --now docker && '
+          + `sudo usermod -aG docker ${u}`,
+      },
+      composeInstall: { script: 'dnf install -y docker-compose', manual: 'sudo dnf install -y docker-compose' },
+      daemonStart: { script: 'systemctl enable --now docker', manual: 'sudo systemctl enable --now docker' },
+      permissionFix: {
+        script: `usermod -aG docker ${u}; setfacl -m u:${u}:rw /var/run/docker.sock || true`,
+        manual: `sudo usermod -aG docker ${u}   # 然后注销重新登录`,
+      },
+      ydotoolInstall: { script: 'dnf install -y ydotool', manual: 'sudo dnf install -y ydotool' },
+    };
+  }
+  if (distro.family === 'arch') {
+    return {
+      dockerInstall: {
+        script: 'pacman -S --noconfirm docker docker-compose; '
+          + `systemctl enable --now docker; usermod -aG docker ${u}; `
+          + `setfacl -m u:${u}:rw /var/run/docker.sock || true`,
+        manual: 'sudo pacman -S docker docker-compose && sudo systemctl enable --now docker && '
+          + `sudo usermod -aG docker ${u}`,
+      },
+      composeInstall: { script: 'pacman -S --noconfirm docker-compose', manual: 'sudo pacman -S docker-compose' },
+      daemonStart: { script: 'systemctl enable --now docker', manual: 'sudo systemctl enable --now docker' },
+      permissionFix: {
+        script: `usermod -aG docker ${u}; setfacl -m u:${u}:rw /var/run/docker.sock || true`,
+        manual: `sudo usermod -aG docker ${u}   # 然后注销重新登录`,
+      },
+      ydotoolInstall: { script: 'pacman -S --noconfirm ydotool', manual: 'sudo pacman -S ydotool' },
+    };
+  }
+  return null;
+}
+
+/**
+ * 检查运行依赖：
+ *  docker.reason: missing（没装）/ daemon（服务没跑）/ permission（当前用户无权访问）/ compose（缺插件）/ ok
+ *  canAuto: 能弹 pkexec 授权窗口自动执行（未知发行版或缺 pkexec 时为 false，只给命令）
+ */
+async function checkDeps() {
+  const distro = state.distro || (state.distro = detectDistro());
+  const user = currentUserName();
+  const plan = depPlan(distro, user);
+  const pkexecOk = hasProgram('pkexec');
+  const docker = {
+    ok: false,
+    binary: GLib.file_test(DOCKER, GLib.FileTest.IS_EXECUTABLE),
+    daemon: false,
+    compose: false,
+    reason: 'missing',
+    detail: '',
+    cmd: '',
+    canAuto: false,
+  };
+  if (!docker.binary) {
+    docker.reason = 'missing';
+    docker.cmd = plan ? plan.dockerInstall.manual : 'Install Docker Engine: https://docs.docker.com/engine/install/';
+    docker.canAuto = Boolean(plan && pkexecOk);
+  } else {
+    const info = await runCommand([DOCKER, 'info', '--format', '{{.ServerVersion}}']);
+    if (info.exitCode !== 0) {
+      const err = `${info.stderr || ''}\n${info.stdout || ''}`;
+      docker.detail = (err.split('\n').map(l => l.trim()).filter(Boolean)[0] || '').slice(0, 200);
+      if (/permission denied/i.test(err)) {
+        docker.reason = 'permission';
+        docker.cmd = plan ? plan.permissionFix.manual : `sudo usermod -aG docker ${user}`;
+        docker.canAuto = Boolean(plan && pkexecOk);
+      } else {
+        docker.reason = 'daemon';
+        docker.cmd = plan ? plan.daemonStart.manual : 'sudo systemctl enable --now docker';
+        docker.canAuto = Boolean(plan && pkexecOk);
+      }
+    } else {
+      docker.daemon = true;
+      const comp = await runCommand([DOCKER, 'compose', 'version']);
+      docker.compose = comp.exitCode === 0;
+      if (docker.compose) {
+        docker.ok = true;
+        docker.reason = 'ok';
+      } else {
+        docker.reason = 'compose';
+        docker.cmd = plan ? plan.composeInstall.manual : 'Install the Docker Compose v2 plugin';
+        docker.canAuto = Boolean(plan && pkexecOk);
+      }
+    }
+  }
+  const ydotool = {
+    ok: hasProgram('ydotool'),
+    canAuto: Boolean(plan && pkexecOk),
+    cmd: plan ? plan.ydotoolInstall.manual : 'Install ydotool',
+  };
+  return {
+    docker,
+    ydotool,
+    distro: { id: distro.id, name: distro.name, family: distro.family },
+    user,
+    busy: state.depsBusy,
+    busyTarget: state.depsBusyTarget,
+  };
+}
+
+/** 通过 pkexec 弹管理员授权窗口，安装/修复 Docker 或 ydotool；输出流到「日志」页。 */
+async function runDepsFix(target) {
+  if (state.depsBusy) return;
+  const distro = state.distro || (state.distro = detectDistro());
+  const user = currentUserName();
+  const plan = depPlan(distro, user);
+  if (!plan) {
+    sendToUI({ type: 'toast', text: '未识别的发行版，请按提示命令手动安装' });
+    return;
+  }
+  if (!hasProgram('pkexec')) {
+    sendToUI({ type: 'toast', text: '缺少 pkexec（无法弹出管理员授权窗口），请按命令手动执行' });
+    return;
+  }
+  const deps = await checkDeps();
+  let step = null;
+  if (target === 'ydotool') {
+    if (!deps.ydotool.ok) step = plan.ydotoolInstall;
+  } else {
+    if (deps.docker.reason === 'missing') step = plan.dockerInstall;
+    else if (deps.docker.reason === 'daemon') step = plan.daemonStart;
+    else if (deps.docker.reason === 'permission') step = plan.permissionFix;
+    else if (deps.docker.reason === 'compose') step = plan.composeInstall;
+  }
+  if (!step) {
+    refreshStats().catch(logErr);
+    return;
+  }
+  state.depsBusy = true;
+  state.depsBusyTarget = target;
+  sendToUI({ type: 'log', text: target === 'ydotool' ? '安装 ydotool（需要管理员授权）…' : '安装 / 修复 Docker 依赖（需要管理员授权）…' });
+  refreshStats().catch(logErr);
+  const r = await runCommandStream(['pkexec', '/bin/sh', '-c', step.script], line => {
+    sendToUI({ type: 'log', text: '  ' + line });
+  });
+  state.depsBusy = false;
+  state.depsBusyTarget = '';
+  if (r.exitCode === 0) {
+    sendToUI({ type: 'toast', text: target === 'ydotool' ? 'ydotool 安装完成' : 'Docker 安装/修复完成' });
+  } else {
+    sendToUI({
+      type: 'toast',
+      text: target === 'ydotool'
+        ? 'ydotool 安装失败（详见日志）'
+        : 'Docker 安装/修复失败（详见日志）；也可以按提示命令在终端手动执行',
+    });
+  }
+  refreshStats().catch(logErr);
+}
+
 /** 把 s16le / 16kHz / 单声道 PCM 包装成 WAV。 */
 function buildWav(pcm) {
   const dataLen = pcm.length - (pcm.length % 2);
@@ -1376,6 +1597,9 @@ const state = {
   ai: null,
   downloads: {},
   busy: new Set(),
+  distro: null,
+  depsBusy: false,
+  depsBusyTarget: '',
 };
 
 /* ------------------------------ WebKit 桥接 ------------------------------ */
@@ -1455,6 +1679,14 @@ async function refreshStats() {
   try {
     const cfg = state.config;
     const active = getActiveService();
+
+    let deps = null;
+    try {
+      deps = await checkDeps();
+    } catch (e) {
+      logErr(e);
+      deps = { docker: { ok: false, reason: 'missing', binary: false, daemon: false, compose: false, detail: '', cmd: '', canAuto: false }, ydotool: { ok: true, canAuto: false, cmd: '' }, busy: false, busyTarget: '' };
+    }
 
     const [ps, imgs] = await Promise.all([
       runCommand([DOCKER, 'ps', '-a', '--format', '{{.Names}}\t{{.State}}']),
@@ -1610,6 +1842,7 @@ async function refreshStats() {
       models,
       vad,
       llm,
+      deps,
       vadSettings: cfg.vad,
       ai: {
         base_url: (state.ai && state.ai.base_url) || '',
@@ -2794,6 +3027,12 @@ function handleMessage(raw, view) {
       break;
     case 'vad:apply':
       applyVadSettings(msg).catch(logErr);
+      break;
+    case 'deps:fix':
+      runDepsFix('docker').catch(logErr);
+      break;
+    case 'deps:fix-ydotool':
+      runDepsFix('ydotool').catch(logErr);
       break;
     case 'ai:save':
       saveAiSettings(msg);
