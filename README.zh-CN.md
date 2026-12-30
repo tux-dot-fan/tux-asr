@@ -28,6 +28,7 @@
 - ⚙️ **一条命令装好环境**：界面里一键构建镜像、下载模型（支持暂停 / 续传 / 取消），随时看到 CPU、内存、模型存储、磁盘剩余。
 - ✨ **顺手的能力**：转写文本可编辑再复制、一键 AI 总结（OpenAI 兼容接口，也可用本地 Qwen3-0.6B / 1.7B），VAD 参数界面可调。
 - 🌏 **中文 / English 双语界面**：跟随系统语言自动选择，品牌区右侧一键切换（见[多语言](#多语言)）。
+- 📦 **60 KB 的原生包**：GTK/WebKit 用发行版自带的、什么都不捆，一个 `.deb` 覆盖 Debian 13+ 与 Ubuntu 24.04+，不用按系统版本挑包（详见[安装](#安装)）。
 
 > 架构：界面由 WebKitGTK 6.0 加载本地 HTML/CSS/JS，逻辑与系统交互（Docker 服务管理、模型下载、录音、剪贴板、快捷键、文本注入）由 GJS 完成。
 
@@ -184,6 +185,24 @@ tar -xzf tux-asr-0.1.0.tar.gz && cd tux-asr-0.1.0 && ./launch.sh
 - **最低版本**：Debian 13、Ubuntu 24.04、Fedora 39、当前 Arch。唯一卡点是 `Adw.ToolbarView` 需要 libadwaita 1.4；更老的系统（Debian 12 的 libadwaita 1.2、没有 WebKitGTK 6.0 的 Ubuntu 22.04）不支持。
 - 每次推 `main` 都会构建三种包，并在 `ubuntu:24.04`、`debian:trixie`、`fedora:latest`、`archlinux:latest` 容器里跑真实应用的冒烟测试；哪个发行版漂移了 CI 直接红并按名字报出来。打 `v*` tag 才会把包发到 Release。
 - Docker 镜像和识别模型**不进包**：首次使用时由界面构建镜像、下载模型（纯 CPU，不需要显卡）。
+
+### 包只有几十 KB，为什么反而是优势
+
+`.deb` 只有 **61 KB**（`tux-asr_0.1.0-1_all.deb`），`.rpm` 76 KB，Arch 包 68 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+
+- GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
+- 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
+- 与架构无关（`Architecture: all` / `BuildArch: noarch` / `arch=any`）：x86_64 和 aarch64 用**同一个文件**。
+
+这样换来的是：
+
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.1.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
+3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
+4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。
+5. **用户不用纠结版本**：按发行版选对应行（deb / rpm / Arch）装上，剩下交给包管理器。唯一要确认的是基线：系统需提供 gjs ≥ 1.72、GTK 4、WebKitGTK 6.0、libadwaita ≥ 1.4 —— 也就是 Debian 13+、Ubuntu 24.04+、Fedora 39+、当前 Arch，这四个 CI 每次 push 都会实机冒烟。
+
+反过来，如果把整套桌面栈捆进去（AppImage / Flatpak），体积会变成 150–300 MB，还得为 `docker.sock`、`/dev/uinput`、PipeWire 到处开洞，而且两次发布之间就过期了 —— 对这么小的应用并不划算。
 
 ## 从源码运行
 

@@ -30,6 +30,7 @@
 - ⚙️ **One-command setup in the UI**: build the image and download models from the panel (pause / resume / cancel supported), with live CPU, memory, model storage and free disk.
 - ✨ **Handy extras**: edit the transcript before copying, one-click AI summary (OpenAI-compatible endpoint, or a local Qwen3-0.6B / 1.7B), VAD parameters adjustable in the UI.
 - 🌏 **Chinese / English UI**: follows the system language automatically, one-click switch in the sidebar header (see [Languages](#languages)).
+- 📦 **A 60 KB native package**: GTK/WebKit come from your distro, nothing is bundled — one `.deb` covers Debian 13+ and Ubuntu 24.04+ with no per-release builds (explained under [Install](#install)).
 
 > Architecture: the UI is local HTML/CSS/JS loaded by WebKitGTK 6.0; the logic and system integration (Docker service management, model downloads, recording, clipboard, shortcuts, text injection) is GJS.
 
@@ -182,6 +183,24 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 - **Minimum baseline**: Debian 13, Ubuntu 24.04, Fedora 39, current Arch. The single gate is `Adw.ToolbarView` → libadwaita 1.4; older releases such as Debian 12 (libadwaita 1.2) or Ubuntu 22.04 (no WebKitGTK 6.0) are not supported.
 - Every push to `main` builds all packages and smoke-tests the real app on `ubuntu:24.04`, `debian:trixie`, `fedora:latest` and `archlinux:latest`, so a distro that drifts fails CI by name. A `v*` tag publishes the packages to this repo's Releases.
 - The Docker image and the ASR models are **not** in the package: the UI builds the image and downloads the model on first use (CPU only, no GPU needed).
+
+### Why the ~60 KB package is an advantage
+
+The `.deb` is **61 KB** (`tux-asr_0.1.0-1_all.deb`), the `.rpm` 76 KB, the Arch package 68 KB. Not because it is crippled — because it bundles **nothing**:
+
+- GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
+- The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
+- It is architecture-independent (`Architecture: all` / `BuildArch: noarch` / `arch=any`): the **same file** works on x86_64 and aarch64.
+
+What that buys you:
+
+1. **One file per distro family, not per release.** `tux-asr_0.1.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
+3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
+4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
+5. **You never wonder which version to download.** Pick the line for your distro (deb / rpm / Arch), install it, and the package manager handles the rest. The one thing to check is the baseline: the distro must ship gjs ≥ 1.72, GTK 4, WebKitGTK 6.0 and libadwaita ≥ 1.4 — that is Debian 13+, Ubuntu 24.04+, Fedora 39+, current Arch, and CI smoke-tests exactly those four on every push.
+
+Bundling the desktop stack instead (AppImage / Flatpak) would be 150–300 MB, would still have to punch holes for `docker.sock`, `/dev/uinput` and PipeWire, and would go stale between releases — a bad trade for a 60 KB app.
 
 ## Run from source
 
