@@ -14,6 +14,8 @@ import GLib from 'gi://GLib';
 import WebKit from 'gi://WebKit?version=6.0';
 import System from 'system';
 
+import { PINYIN_GROUPS } from './ui/pinyin-data.js';
+
 const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
 const APP_DIR = GLib.path_get_dirname(SCRIPT_PATH);
 const UI_URI = GLib.filename_to_uri(GLib.build_filenamev([APP_DIR, 'ui', 'index.html']), null);
@@ -389,7 +391,9 @@ function defaultConfig() {
     active: 'sherpa-asr',
     shortcut: { binding: DEFAULT_BINDING },
     inject: { restoreClipboard: true },
+    correct: { enabled: false },
     replacements: [],
+    replacementsFuzzy: true,
     vad: { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
     llm: { model: 'qwen3-0.6b' },
     services: [
@@ -422,7 +426,9 @@ function loadConfig() {
             obj.vad || {}
           );
           obj.inject = Object.assign({ restoreClipboard: true }, obj.inject || {});
+          obj.correct = Object.assign({ enabled: false }, obj.correct || {});
           if (!Array.isArray(obj.replacements)) obj.replacements = [];
+          if (typeof obj.replacementsFuzzy !== 'boolean') obj.replacementsFuzzy = true;
           obj.llm = Object.assign({ model: 'qwen3-0.6b' }, obj.llm || {});
           for (const s of obj.services) {
             if (!s.model) s.model = 'sense-voice';
@@ -496,7 +502,47 @@ function getActiveService() {
   return cfg.services.find(s => s.id === cfg.active) || cfg.services[0];
 }
 
-/* ---------- 替换词典（把识别结果里的错词替换成正确写法） ---------- */
+/* ---------- 替换词典 / 热词（字面替换 + 近音匹配） ---------- */
+
+let pinyinCharMap = null;
+
+function buildPinyinMap() {
+  if (pinyinCharMap) return pinyinCharMap;
+  pinyinCharMap = new Map();
+  for (const [py, chars] of Object.entries(PINYIN_GROUPS)) {
+    for (const c of chars) {
+      const list = pinyinCharMap.get(c);
+      if (list) {
+        if (!list.includes(py)) list.push(py);
+      } else {
+        pinyinCharMap.set(c, [py]);
+      }
+    }
+  }
+  return pinyinCharMap;
+}
+
+/** 每个字的可选读音（无声调）数组；含非词表字符时返回 null。 */
+function pinyinChoices(str) {
+  const map = buildPinyinMap();
+  const out = [];
+  for (const ch of String(str || '')) {
+    const r = map.get(ch);
+    if (!r) return null;
+    out.push(r);
+  }
+  return out.length ? out : null;
+}
+
+/** 候选汉字串是否与目标读音序列同音（任一方有多音字都算命中）。 */
+function soundsLike(chars, target) {
+  if (chars.length !== target.length) return false;
+  for (let i = 0; i < chars.length; i++) {
+    const r = pinyinCharMap.get(chars[i]);
+    if (!r || !target[i].some(p => r.includes(p))) return false;
+  }
+  return true;
+}
 
 function parseReplacementLines(text) {
   const rules = [];
@@ -512,7 +558,11 @@ function parseReplacementLines(text) {
         sepLen = sep.length;
       }
     }
-    if (idx < 0) continue;
+    if (idx < 0) {
+      // 只写一个词 = 热词：任何同音写法都会被改成它
+      rules.push({ from: line, to: line, hotword: true });
+      continue;
+    }
     const from = line.slice(0, idx).trim();
     const to = line.slice(idx + sepLen).trim();
     if (from) rules.push({ from, to });
@@ -521,15 +571,49 @@ function parseReplacementLines(text) {
 }
 
 function replacementsToText(rules) {
-  return (rules || []).map(r => `${r.from} => ${r.to}`).join('\n');
+  return (rules || [])
+    .map(r => (r.hotword || r.from === r.to ? r.from : `${r.from} => ${r.to}`))
+    .join('\n');
 }
 
 function applyReplacements(text) {
   const rules = (state.config && state.config.replacements) || [];
+  const fuzzy = !state.config || state.config.replacementsFuzzy !== false;
   let out = String(text || '');
+  if (!rules.length) return out;
+  // 1) 字面替换
   for (const r of rules) {
-    if (!r || !r.from) continue;
+    if (!r || !r.from || r.hotword || r.from === r.to) continue;
     out = out.split(r.from).join(r.to ?? '');
+  }
+  if (!fuzzy) return out;
+  // 2) 近音替换：把同音（无声调）的汉字片段改成词表里的写法
+  for (const r of rules) {
+    if (!r || !r.to) continue;
+    if (!r.hotword && (!r.from || r.from === r.to)) continue;
+    const src = r.hotword ? r.to : r.from;
+    const srcPy = pinyinChoices(src);
+    if (!srcPy) continue; // 源词不是纯汉字（英文/符号）不做近音
+    const n = srcPy.length;
+    if (n > 12) continue;
+    const chars = [...out];
+    let changed = false;
+    let i = 0;
+    while (i + n <= chars.length) {
+      const win = chars.slice(i, i + n);
+      if (win.join('') === r.to) {
+        i += n;
+        continue;
+      }
+      if (soundsLike(win, srcPy)) {
+        chars.splice(i, n, ...String(r.to));
+        changed = true;
+        i += n;
+      } else {
+        i += 1;
+      }
+    }
+    if (changed) out = chars.join('');
   }
   return out;
 }
@@ -1490,10 +1574,12 @@ async function refreshStats() {
       },
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
+      correct: { enabled: Boolean(cfg.correct && cfg.correct.enabled) },
       autostart: { enabled: autostartEnabled() },
       history: historyForUI(),
       replacementsText: replacementsToText(cfg.replacements),
       replacementsCount: (cfg.replacements || []).length,
+      replacementsFuzzy: cfg.replacementsFuzzy !== false,
       busy: [...state.busy],
     });
   } finally {
@@ -1664,6 +1750,111 @@ async function applyVadSettings(payload) {
   state.busy.delete('vad');
   sendBusy();
   await refreshStats();
+}
+
+/* ---------- 通用 LLM 对话（智能纠错复用 AI 总结的接口配置） ---------- */
+
+const DEFAULT_CORRECT_PROMPT =
+  '你是语音识别的后处理助手。输入是 ASR 转写文本（可能中英混合）。请只做最小必要的修正：' +
+  '1) 纠正同音/近音错字和术语的错误写法；2) 补齐必要的标点与大小写；' +
+  '3) 不要扩写、不要删减内容、不要改写句子结构、不要解释；4) 保持原文语言（中文用简体）。' +
+  '如果提供了词汇表，遇到读音相同或相近的词请改成词汇表中的写法。' +
+  '只输出修正后的文本本身，不要加引号、编号或“修正后：”之类的前缀。';
+
+/** 把用户词典里的目标词收集成词汇表（给纠错提示用）。 */
+function hotwordVocabulary() {
+  const rules = (state.config && state.config.replacements) || [];
+  const words = [];
+  for (const r of rules) {
+    const w = r.hotword ? r.from : r.to;
+    if (w && !words.includes(w)) words.push(w);
+  }
+  return words.slice(0, 100);
+}
+
+/** OpenAI 兼容 chat/completions 调用，返回 assistant 文本。 */
+async function aiChat(systemPrompt, userText, timeoutSec = 30) {
+  const ai = state.ai || loadAiConfig();
+  if (!ai.base_url || !ai.model) throw new Error('未配置 AI 接口');
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(ai.base_url || '');
+  if (!ai.api_key && !isLocal) throw new Error('未配置 API Key');
+  const base = String(ai.base_url).replace(/\/+$/, '');
+  const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+  const body = JSON.stringify({
+    model: ai.model,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userText },
+    ],
+    temperature: 0.1,
+    stream: false,
+  });
+  const tmp = GLib.get_tmp_dir();
+  const bodyPath = GLib.build_filenamev([tmp, `asr-chat-${Date.now()}.json`]);
+  const respPath = bodyPath.replace(/\.json$/, '.resp');
+  GLib.file_set_contents(bodyPath, body);
+  let r;
+  try {
+    r = await runCommand([
+      'curl', '-sS', '--max-time', String(timeoutSec),
+      '-o', respPath, '-w', '%{http_code}',
+      '-H', 'Content-Type: application/json',
+      '-H', `Authorization: Bearer ${ai.api_key}`,
+      '--data-binary', `@${bodyPath}`,
+      url,
+    ]);
+  } finally {
+    try {
+      Gio.File.new_for_path(bodyPath).delete(null);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  let respText = '';
+  try {
+    const [ok, data] = GLib.file_get_contents(respPath);
+    if (ok && data) respText = new TextDecoder().decode(data);
+  } catch (e) {
+    /* ignore */
+  }
+  try {
+    Gio.File.new_for_path(respPath).delete(null);
+  } catch (e) {
+    /* ignore */
+  }
+  if (r.exitCode !== 0) throw new Error(lastLine(r.stderr) || 'curl 请求失败');
+  const httpCode = parseInt((r.stdout || '').trim(), 10);
+  let data = null;
+  try {
+    data = JSON.parse(respText);
+  } catch (e) {
+    /* ignore */
+  }
+  if (httpCode < 200 || httpCode >= 300) {
+    const msg = (data && data.error && (data.error.message || data.error)) || `HTTP ${httpCode}`;
+    throw new Error(String(msg));
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') throw new Error('AI 返回格式异常');
+  return content;
+}
+
+/** 转写后的最小纠错；失败时返回空串（调用方保留原文）。 */
+async function aiCorrect(text) {
+  const vocab = hotwordVocabulary();
+  const sys =
+    DEFAULT_CORRECT_PROMPT + (vocab.length ? `\n\n词汇表（优先使用这些写法）：${vocab.join('、')}` : '');
+  const out = await aiChat(sys, text, 25);
+  let fixed = String(out || '').trim();
+  fixed = fixed.replace(/^```[a-zA-Z]*\s*\n?/, '').replace(/```\s*$/, '').trim();
+  fixed = fixed.replace(/^(修正后|纠错后|结果)[:：]\s*/, '').trim();
+  if (fixed.length > 1 && ((fixed.startsWith('"') && fixed.endsWith('"')) || (fixed.startsWith('“') && fixed.endsWith('”')))) {
+    fixed = fixed.slice(1, -1).trim();
+  }
+  if (!fixed) return '';
+  // 模型乱扩写/加解释时放弃
+  if (fixed.length > Math.max(text.length * 3, text.length + 40)) return '';
+  return fixed;
 }
 
 /* ---------- AI 总结 ---------- */
@@ -2170,7 +2361,15 @@ async function stopRecordingInner() {
   try {
     const data = await transcribeCurrent(token);
     if (!data || token !== state.session) return '';
-    const text = data.text || '';
+    let text = data.text || '';
+    if (text && state.config && state.config.correct && state.config.correct.enabled) {
+      try {
+        const fixed = await aiCorrect(text);
+        if (fixed && token === state.session) text = fixed;
+      } catch (e) {
+        writeLog('智能纠错失败：' + (e.message || e));
+      }
+    }
     state.lastText = text;
     if (text) {
       addHistory(text, {
@@ -2405,6 +2604,8 @@ function saveReplacements(text) {
   state.config.replacements = rules;
   saveConfig();
   sendToUI({ type: 'toast', text: `替换词典已保存（${rules.length} 条）` });
+  // 热词/词典变更后，如果当前用的是支持解码期热词的模型，把热词文件同步过去
+  syncHotwordsFile().catch(logErr);
 }
 
 async function setInjectOptions(msg) {
@@ -2578,8 +2779,30 @@ function handleMessage(raw, view) {
       saveReplacements(msg.text);
       refreshStats().catch(logErr);
       break;
+    case 'replacements:fuzzy':
+      if (state.config) {
+        state.config.replacementsFuzzy = Boolean(msg.enabled);
+        saveConfig();
+        sendToUI({
+          type: 'toast',
+          text: msg.enabled ? '已开启近音匹配' : '已关闭近音匹配',
+        });
+        refreshStats().catch(logErr);
+      }
+      break;
     case 'inject-text':
       injectText(String(msg.text ?? '')).catch(logErr);
+      break;
+    case 'correct:set':
+      if (state.config) {
+        state.config.correct = { enabled: Boolean(msg.enabled) };
+        saveConfig();
+        sendToUI({
+          type: 'toast',
+          text: msg.enabled ? '已开启转写智能纠错' : '已关闭转写智能纠错',
+        });
+        refreshStats().catch(logErr);
+      }
       break;
     case 'autostart:set':
       if (setAutostart(Boolean(msg.enabled))) {

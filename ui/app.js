@@ -36,6 +36,7 @@ const els = {
   btnShortcutRemove: $('btn-shortcut-remove'),
   injectRestore: $('inject-restore-clipboard'),
   autostart: $('autostart-enabled'),
+  correctEnabled: $('correct-enabled'),
   shortcutStatus: $('shortcut-status'),
   envLog: $('env-log'),
   timer: $('timer'),
@@ -69,6 +70,7 @@ const els = {
   replacements: $('replacements'),
   btnReplacementsSave: $('btn-replacements-save'),
   replacementsStatus: $('replacements-status'),
+  replacementsFuzzy: $('replacements-fuzzy'),
   toast: $('toast'),
 };
 
@@ -774,6 +776,9 @@ function onStats(msg) {
   if (msg.autostart && document.activeElement !== els.autostart) {
     els.autostart.checked = Boolean(msg.autostart.enabled);
   }
+  if (msg.correct && document.activeElement !== els.correctEnabled) {
+    els.correctEnabled.checked = Boolean(msg.correct.enabled);
+  }
   if (msg.replacementsText !== undefined && document.activeElement !== els.replacements) {
     els.replacements.value = msg.replacementsText;
   }
@@ -781,6 +786,9 @@ function onStats(msg) {
     els.replacementsStatus.textContent = msg.replacementsCount
       ? t('已保存 {n} 条', { n: msg.replacementsCount })
       : t('未设置');
+  }
+  if (msg.replacementsFuzzy !== undefined && document.activeElement !== els.replacementsFuzzy) {
+    els.replacementsFuzzy.checked = msg.replacementsFuzzy !== false;
   }
 
   if (msg.shortcut) {
@@ -1040,6 +1048,10 @@ els.autostart.addEventListener('change', () => {
   native('autostart:set', { enabled: els.autostart.checked });
 });
 
+els.correctEnabled.addEventListener('change', () => {
+  native('correct:set', { enabled: els.correctEnabled.checked });
+});
+
 els.historyList.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
@@ -1052,6 +1064,10 @@ els.historyList.addEventListener('click', (e) => {
 let historyClearArmed = 0;
 els.btnReplacementsSave.addEventListener('click', () => {
   native('replacements:save', { text: els.replacements.value });
+});
+
+els.replacementsFuzzy.addEventListener('change', () => {
+  native('replacements:fuzzy', { enabled: els.replacementsFuzzy.checked });
 });
 
 els.btnHistoryClear.addEventListener('click', () => {

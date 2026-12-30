@@ -200,10 +200,14 @@
         </div>
         <div class="card">
           <div class="card-head">
-            <h3>替换词典</h3>
-            <span class="hint" style="margin:0">每行一条「识别结果 =&gt; 想要的内容」，用于纠正人名、术语、产品名</span>
+            <h3>热词 / 替换词典</h3>
+            <span class="hint" style="margin:0">每行一条「识别结果 =&gt; 想要的内容」，或只写一个词当热词；用于人名、术语、产品名</span>
           </div>
-          <textarea id="replacements" class="ai-prompt" spellcheck="false" placeholder="例如：&#10;sherpa =&gt; Sherpa&#10;qwen3 =&gt; Qwen3"></textarea>
+          <textarea id="replacements" class="ai-prompt" spellcheck="false" placeholder="例如：&#10;sherpa =&gt; Sherpa&#10;桑斯 → SenseVoice&#10;长鑫存储"></textarea>
+          <label class="checkbox-field">
+            <input id="replacements-fuzzy" type="checkbox" checked>
+            <span>近音匹配：同音字自动改写成词表里的写法（只对纯汉字词条生效，如「长鑫存储」→ 长鑫存储/长欣存储）</span>
+          </label>
           <div class="btn-row" style="margin-top:10px">
             <button id="btn-replacements-save" class="btn primary">保存词典</button>
             <span class="hint" id="replacements-status" style="margin:0">未设置</span>
@@ -248,6 +252,16 @@
           <div class="btn-row" style="margin-top:10px">
             <button id="btn-ai-save" class="btn primary">保存设置</button>
           </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>转写智能纠错</h3>
+            <span class="hint" style="margin:0">用上面的接口对每次转写做最小修正（同音错字、术语、标点），只输出修正后的文本</span>
+          </div>
+          <label class="checkbox-field">
+            <input id="correct-enabled" type="checkbox">
+            <span>转写完成后自动纠错（会多等 0.5–2 秒；用本地 LLM 时需先启动它）</span>
+          </label>
         </div>
       </section>
 
