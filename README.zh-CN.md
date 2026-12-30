@@ -211,7 +211,7 @@ tar -xzf tux-asr-0.4.1.tar.gz && cd tux-asr-0.4.1 && ./launch.sh
 **运行中直接升级也是安全的，不需要手动重启**：维护脚本（deb `postinst`、rpm `%post`、pacman `post_install`/`post_upgrade`）会先停掉还在跑旧代码的实例，再以 `--hidden` 后台启动新版本（`systemd-run --user`），全局快捷键保持可用。卸载时（`prerm` / `%preun` / `pre_remove`）也会停掉后台进程。如果后台重启起不来（没有 systemd 用户会话），脚本会打印提示：从菜单启动一次即可。
 
 - **Depends**：`gjs`（≥ 1.72）、GTK 4、WebKitGTK 6.0、libadwaita（≥ 1.4）、`pw-record`、`wl-copy`、`curl`、`notify-send`，包管理器会自动装。
-- **Recommends**：Docker（跑识别引擎）和 `ydotool`（Ctrl+V 注入）。没有也能启动，会退化成只写剪贴板。
+- **Recommends**：Docker（跑识别引擎和本地 LLM）和 `ydotool`（Ctrl+V 注入）。apt / dnf 默认会装 Recommends；没有 Docker 时界面仍能启动，但识别服务跑不起来（点「安装环境」会在日志里报找不到 `/usr/bin/docker`），需要自己装：`sudo apt install docker.io`（Fedora：`sudo dnf install moby-engine`），并让当前用户能访问 daemon：`sudo usermod -aG docker $USER` 后重新登录（或确保 `docker info` 不用 sudo 能通）。缺 `ydotool` 则退化为只写剪贴板。
 - **最低版本**：Debian 13、Ubuntu 24.04、Fedora 39、当前 Arch。唯一卡点是 `Adw.ToolbarView` 需要 libadwaita 1.4；更老的系统（Debian 12 的 libadwaita 1.2、没有 WebKitGTK 6.0 的 Ubuntu 22.04）不支持。
 - 每次推 `main` 都会构建三种包，并在 `ubuntu:24.04`、`debian:trixie`、`fedora:latest`、`archlinux:latest` 容器里跑真实应用的冒烟测试；哪个发行版漂移了 CI 直接红并按名字报出来。打 `v*` tag 才会把包发到 Release。
 - Docker 镜像和识别模型**不进包**：首次使用时由界面构建镜像、下载模型（纯 CPU，不需要显卡）。
