@@ -37,6 +37,9 @@ MODEL_FILE = os.environ.get("ASR_MODEL_FILE", "/models/sense-voice/model.int8.on
 TOKENS_FILE = os.environ.get("ASR_TOKENS_FILE", "/models/sense-voice/tokens.txt")
 ENCODER_FILE = os.environ.get("ASR_ENCODER_FILE", "")
 DECODER_FILE = os.environ.get("ASR_DECODER_FILE", "")
+JOINER_FILE = os.environ.get("ASR_JOINER_FILE", "")
+HOTWORDS_FILE = os.environ.get("ASR_HOTWORDS_FILE", "").strip()
+HOTWORDS_SCORE = float(os.environ.get("ASR_HOTWORDS_SCORE", "1.5"))
 ASR_LANGUAGE = os.environ.get("ASR_LANGUAGE", "auto").strip().lower()
 VAD_MODEL = os.environ.get(
     "ASR_VAD_FILE", os.environ.get("SHERPA_VAD_MODEL", "/models/silero_vad.onnx")
@@ -50,37 +53,106 @@ NUM_THREADS = int(os.environ.get("SHERPA_THREADS", "4"))
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "200"))
 SAMPLE_RATE = 16000
 
-logger.info("Loading ASR model type=%s (threads=%d)", MODEL_TYPE, NUM_THREADS)
-if MODEL_TYPE in ("sense_voice", "sense-voice", "sensevoice"):
-    recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-        model=MODEL_FILE,
-        tokens=TOKENS_FILE,
-        num_threads=NUM_THREADS,
-        use_itn=True,
-        language="auto",
-    )
-    LOADED_MODEL = os.path.basename(MODEL_FILE)
-elif MODEL_TYPE == "paraformer":
-    recognizer = sherpa_onnx.OfflineRecognizer.from_paraformer(
-        paraformer=MODEL_FILE,
-        tokens=TOKENS_FILE,
-        num_threads=NUM_THREADS,
-    )
-    LOADED_MODEL = os.path.basename(MODEL_FILE)
-elif MODEL_TYPE == "whisper":
-    lang = ASR_LANGUAGE if ASR_LANGUAGE and ASR_LANGUAGE != "auto" else "zh"
-    recognizer = sherpa_onnx.OfflineRecognizer.from_whisper(
-        encoder=ENCODER_FILE,
-        decoder=DECODER_FILE,
-        tokens=TOKENS_FILE,
-        language=lang,
-        task="transcribe",
-        num_threads=NUM_THREADS,
-    )
-    LOADED_MODEL = os.path.basename(ENCODER_FILE)
-else:
-    raise ValueError(f"Unsupported ASR_MODEL_TYPE: {MODEL_TYPE}")
-logger.info("ASR model loaded: type=%s file=%s", MODEL_TYPE, LOADED_MODEL)
+LOADED_MODEL = ""
+
+
+def _hotwords_ready() -> bool:
+    """热词文件存在且非空时才启用解码期热词（modified_beam_search）。"""
+    if not HOTWORDS_FILE:
+        return False
+    try:
+        return os.path.isfile(HOTWORDS_FILE) and os.path.getsize(HOTWORDS_FILE) > 0
+    except OSError:
+        return False
+
+
+def build_recognizer():
+    """按环境变量加载模型；transducer 模型在热词文件有内容时启用 context biasing。"""
+    global LOADED_MODEL
+    logger.info("Loading ASR model type=%s (threads=%d)", MODEL_TYPE, NUM_THREADS)
+    if MODEL_TYPE in ("sense_voice", "sense-voice", "sensevoice"):
+        rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=MODEL_FILE,
+            tokens=TOKENS_FILE,
+            num_threads=NUM_THREADS,
+            use_itn=True,
+            language="auto",
+        )
+        LOADED_MODEL = os.path.basename(MODEL_FILE)
+    elif MODEL_TYPE == "paraformer":
+        rec = sherpa_onnx.OfflineRecognizer.from_paraformer(
+            paraformer=MODEL_FILE,
+            tokens=TOKENS_FILE,
+            num_threads=NUM_THREADS,
+        )
+        LOADED_MODEL = os.path.basename(MODEL_FILE)
+    elif MODEL_TYPE == "whisper":
+        lang = ASR_LANGUAGE if ASR_LANGUAGE and ASR_LANGUAGE != "auto" else "zh"
+        rec = sherpa_onnx.OfflineRecognizer.from_whisper(
+            encoder=ENCODER_FILE,
+            decoder=DECODER_FILE,
+            tokens=TOKENS_FILE,
+            language=lang,
+            task="transcribe",
+            num_threads=NUM_THREADS,
+        )
+        LOADED_MODEL = os.path.basename(ENCODER_FILE)
+    elif MODEL_TYPE in ("transducer", "zipformer"):
+        kwargs = dict(
+            encoder=ENCODER_FILE,
+            decoder=DECODER_FILE,
+            joiner=JOINER_FILE,
+            tokens=TOKENS_FILE,
+            num_threads=NUM_THREADS,
+        )
+        if _hotwords_ready():
+            # sherpa-onnx 只有 transducer 支持热词，且必须用 modified_beam_search；
+            # 中文 char-based 模型用 modeling_unit=cjkchar，热词文件一行一个词。
+            kwargs.update(
+                decoding_method="modified_beam_search",
+                max_active_paths=4,
+                modeling_unit="cjkchar",
+                hotwords_file=HOTWORDS_FILE,
+                hotwords_score=HOTWORDS_SCORE,
+            )
+            logger.info("hotwords enabled: %s (score=%.2f)", HOTWORDS_FILE, HOTWORDS_SCORE)
+        else:
+            kwargs.update(decoding_method="greedy_search")
+        rec = sherpa_onnx.OfflineRecognizer.from_transducer(**kwargs)
+        LOADED_MODEL = os.path.basename(ENCODER_FILE)
+    else:
+        raise ValueError(f"Unsupported ASR_MODEL_TYPE: {MODEL_TYPE}")
+    logger.info("ASR model loaded: type=%s file=%s", MODEL_TYPE, LOADED_MODEL)
+    return rec
+
+
+def _hotwords_mtime() -> float:
+    if not HOTWORDS_FILE:
+        return 0.0
+    try:
+        return os.path.getmtime(HOTWORDS_FILE) if os.path.isfile(HOTWORDS_FILE) else 0.0
+    except OSError:
+        return -1.0
+
+
+recognizer = build_recognizer()
+_HOTWORDS_MTIME = _hotwords_mtime()
+
+
+def _maybe_reload_hotwords():
+    """热词文件被宿主端改写后（mtime 变化）原地重建 recognizer，调用方需持有 _lock。"""
+    global recognizer, _HOTWORDS_MTIME
+    if MODEL_TYPE not in ("transducer", "zipformer"):
+        return
+    m = _hotwords_mtime()
+    if m == _HOTWORDS_MTIME:
+        return
+    try:
+        recognizer = build_recognizer()
+        _HOTWORDS_MTIME = m
+        logger.info("hotwords reloaded (mtime=%s)", m)
+    except Exception as e:  # 热词文件写坏时保留旧 recognizer
+        logger.error("hotwords reload failed: %s", e)
 
 vad = None
 vad_window = 512
@@ -169,6 +241,7 @@ def transcribe(samples: np.ndarray):
     texts = []
     lang = ""
     with _lock:
+        _maybe_reload_hotwords()
         if vad is not None:
             vad.reset()
             for i in range(0, len(samples), vad_window):

@@ -190,6 +190,40 @@ const MODELS = [
       },
     ],
   },
+  {
+    id: 'zipformer-zh',
+    name: 'Zipformer zh',
+    type: 'transducer',
+    quantization: 'int8',
+    hotwords: true,
+    desc: '中文 Zipformer transducer（int8 约 80MB）：唯一支持解码期热词（contextual biasing）的模型，人名/术语多时选它；不带标点，速度比 SenseVoice 慢。',
+    files: [
+      {
+        path: 'zipformer-zh/encoder.int8.onnx',
+        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/exp/encoder-epoch-12-avg-4.int8.onnx',
+        minBytes: 30 * 1024 * 1024,
+        sizeBytes: 69000000,
+      },
+      {
+        path: 'zipformer-zh/decoder.int8.onnx',
+        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/exp/decoder-epoch-12-avg-4.int8.onnx',
+        minBytes: 3 * 1024 * 1024,
+        sizeBytes: 11500000,
+      },
+      {
+        path: 'zipformer-zh/joiner.int8.onnx',
+        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/exp/joiner-epoch-12-avg-4.int8.onnx',
+        minBytes: 500 * 1024,
+        sizeBytes: 2800000,
+      },
+      {
+        path: 'zipformer-zh/tokens.txt',
+        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/data/lang_char/tokens.txt',
+        minBytes: 5 * 1024,
+        sizeBytes: 60000,
+      },
+    ],
+  },
 ];
 
 const LLM_MODELS = [
@@ -823,6 +857,17 @@ function modelEnv(svc) {
     env.push(['ASR_DECODER_FILE', `/models/${dec.path}`]);
     env.push(['ASR_TOKENS_FILE', `/models/${tok.path}`]);
     env.push(['ASR_LANGUAGE', 'zh']);
+  } else if (m.type === 'transducer') {
+    const enc = fileFor(/encoder/);
+    const dec = fileFor(/decoder/);
+    const join = fileFor(/joiner/);
+    const tok = fileFor(/tokens/);
+    env.push(['ASR_ENCODER_FILE', `/models/${enc.path}`]);
+    env.push(['ASR_DECODER_FILE', `/models/${dec.path}`]);
+    env.push(['ASR_JOINER_FILE', `/models/${join.path}`]);
+    env.push(['ASR_TOKENS_FILE', `/models/${tok.path}`]);
+    env.push(['ASR_HOTWORDS_FILE', `/models/${GLib.path_get_dirname(enc.path)}/hotwords.txt`]);
+    env.push(['ASR_HOTWORDS_SCORE', String((state.config && state.config.hotwordsScore) || 1.5)]);
   } else {
     const mdl = fileFor(/model\./);
     const tok = fileFor(/tokens/);
@@ -1594,6 +1639,7 @@ async function startService(id) {
   if (!svc) return;
   if (state.recording) cancelRecording();
   sendToUI({ type: 'toast', text: `正在启动 ${svc.name}…` });
+  await syncHotwordsFile(svc);
   const compose = GLib.build_filenamev([svc.dir, 'docker-compose.yml']);
   const r = await runCommand([DOCKER, 'compose', '-f', compose, 'up', '-d']);
   if (r.exitCode === 0) sendToUI({ type: 'toast', text: `${svc.name} 已启动` });
@@ -1668,8 +1714,50 @@ function addService(payload) {
 
 /* ---------- 模型下载 / 删除 / 选择 ---------- */
 
+/** 支持解码期热词的模型：把词典里的纯汉字词条写入模型目录下的 hotwords.txt。 */
+function collectDecodingHotwords() {
+  const rules = (state.config && state.config.replacements) || [];
+  const words = [];
+  for (const r of rules) {
+    const w = r.hotword ? r.from : r.to;
+    if (!w) continue;
+    const clean = String(w).replace(/\s+/g, '');
+    if (!clean || !/^[\u4e00-\u9fff]+$/.test(clean)) continue; // cjkchar 热词只收纯汉字
+    if (clean.length > 12) continue;
+    if (!words.includes(clean)) words.push(clean);
+  }
+  return words.slice(0, 200);
+}
+
+async function syncHotwordsFile(svcArg) {
+  const svc = svcArg || getActiveService();
+  if (!svc) return;
+  const m = findModel(svc.model);
+  if (!m || !m.hotwords || !m.files || !m.files.length) return;
+  const dir = GLib.build_filenamev([SHARED_MODELS_DIR, GLib.path_get_dirname(m.files[0].path)]);
+  if (!GLib.file_test(dir, GLib.FileTest.IS_DIR)) return; // 模型还没下载
+  try {
+    const words = collectDecodingHotwords();
+    const path = GLib.build_filenamev([dir, 'hotwords.txt']);
+    const next = words.join('\n') + (words.length ? '\n' : '');
+    let prev = '';
+    try {
+      const [ok, data] = GLib.file_get_contents(path);
+      if (ok && data) prev = new TextDecoder().decode(data);
+    } catch (e) {
+      /* 文件还不存在 */
+    }
+    if (prev === next) return;
+    GLib.file_set_contents(path, next);
+    writeLog(`hotwords synced: ${words.length} words -> ${path}`);
+  } catch (e) {
+    logErr(e);
+  }
+}
+
 async function applyServiceRuntime(svc, log) {
   if (state.recording) cancelRecording();
+  await syncHotwordsFile(svc);
   const compose = ensureServiceFiles(svc);
   const onLine = line => {
     const text = line.length > 300 ? line.slice(0, 300) + '…' : line;
