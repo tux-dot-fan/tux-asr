@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   close: $('ov-close'),
+  cancel: $('ov-cancel'),
   record: $('ov-record'),
   label: $('ov-record-label'),
   status: $('ov-status'),
@@ -34,6 +35,7 @@ function apply() {
   els.dot.classList.toggle('recording', ui.recording);
   els.label.textContent = ui.recording ? t('停止录音') : ui.transcribing ? t('识别中…') : t('开始录音');
   els.record.disabled = ui.transcribing || (!ui.recording && !ui.serviceRunning);
+  els.cancel.disabled = !ui.recording && !ui.transcribing && ui.finalText === null;
 
   if (ui.recording) els.status.textContent = t('正在录音并实时识别…');
   else if (ui.transcribing) els.status.textContent = t('正在转写完整音频…');
@@ -103,6 +105,7 @@ els.record.addEventListener('click', () => {
 });
 
 els.close.addEventListener('click', () => native('overlay-close'));
+els.cancel.addEventListener('click', () => native('overlay-cancel'));
 
 // overlay 不响应键盘事件
 document.addEventListener('keydown', (e) => {

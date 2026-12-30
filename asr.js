@@ -381,6 +381,7 @@ function defaultConfig() {
   return {
     active: 'sherpa-asr',
     shortcut: { binding: DEFAULT_BINDING },
+    inject: { restoreClipboard: true },
     vad: { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
     llm: { model: 'qwen3-0.6b' },
     services: [
@@ -412,6 +413,7 @@ function loadConfig() {
             { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
             obj.vad || {}
           );
+          obj.inject = Object.assign({ restoreClipboard: true }, obj.inject || {});
           obj.llm = Object.assign({ model: 'qwen3-0.6b' }, obj.llm || {});
           for (const s of obj.services) {
             if (!s.model) s.model = 'sense-voice';
@@ -1072,6 +1074,7 @@ const state = {
   serviceRunning: false,
   recordingService: null,
   lastText: '',
+  stopPromise: null,
   controlExport: null,
   overlayClosing: false,
   ai: null,
@@ -1112,6 +1115,21 @@ async function setClipboard(text) {
   }
   const display = Gdk.Display.get_default();
   if (display) display.get_clipboard().set(text);
+}
+
+/** 读取当前剪贴板的文本内容（用于注入后还原）；读不到或内容太大时返回 null。 */
+const CLIPBOARD_RESTORE_MAX_CHARS = 200000;
+
+async function getClipboardText() {
+  try {
+    const r = await runCommand(['wl-paste', '--no-newline']);
+    if (r.exitCode !== 0) return null;
+    const text = r.stdout ?? '';
+    if (text.length > CLIPBOARD_RESTORE_MAX_CHARS) return null;
+    return text;
+  } catch (e) {
+    return null;
+  }
 }
 
 function notify(title, body) {
@@ -1304,6 +1322,7 @@ async function refreshStats() {
         has_key: Boolean(state.ai && state.ai.api_key),
       },
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
+      inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
       busy: [...state.busy],
     });
   } finally {
@@ -1936,6 +1955,17 @@ function startRecording() {
 
 async function stopRecording() {
   if (!state.recording) return state.lastText || '';
+  const pending = stopRecordingInner();
+  state.stopPromise = pending;
+  try {
+    return await pending;
+  } finally {
+    if (state.stopPromise === pending) state.stopPromise = null;
+  }
+}
+
+async function stopRecordingInner() {
+  if (!state.recording) return state.lastText || '';
   const token = state.session;
   state.recording = false;
   state.transcribing = true;
@@ -1987,16 +2017,19 @@ async function stopRecording() {
     }
     return '';
   } finally {
-    if (token === state.session) cleanupTempFiles();
-    state.recordingService = null;
+    if (token === state.session) {
+      cleanupTempFiles();
+      state.recordingService = null;
+    }
   }
 }
 
 function cancelRecording() {
-  if (!state.recording && !state.recorder) return;
+  if (!state.recording && !state.recorder && !state.transcribing) return;
   state.session += 1;
   state.recording = false;
   state.transcribing = false;
+  state.lastText = '';
   if (state.partialTimer) {
     GLib.source_remove(state.partialTimer);
     state.partialTimer = 0;
@@ -2079,6 +2112,8 @@ function hideOverlay() {
 
 async function injectText(text) {
   writeLog(`injectText len=${text.length} disableInject=${DISABLE_INJECT}`);
+  const restoreClipboard = !state.config?.inject || state.config.inject.restoreClipboard !== false;
+  const previousClipboard = restoreClipboard ? await getClipboardText() : null;
   await setClipboard(text);
   if (DISABLE_INJECT) {
     notify('ASR 语音输入法', '已复制到剪贴板（注入已禁用）');
@@ -2088,8 +2123,17 @@ async function injectText(text) {
   await sleep(180);
   const r = await runCommand(['ydotool', 'key', '29:1', '47:1', '47:0', '29:0']);
   writeLog(`ydotool exit=${r.exitCode}`);
-  if (r.exitCode === 0) notify('ASR 语音输入法', '已注入文本');
-  else notify('ASR 语音输入法', '已复制到剪贴板，请按 Ctrl+V 粘贴');
+  if (r.exitCode === 0) {
+    if (previousClipboard !== null) {
+      // 等目标应用把剪贴板内容读走，再把用户原来的剪贴板还回去（避免注入永久覆盖剪贴板）
+      await sleep(600);
+      await setClipboard(previousClipboard);
+      writeLog('clipboard restored');
+    }
+    notify('ASR 语音输入法', '已注入文本');
+  } else {
+    notify('ASR 语音输入法', '已复制到剪贴板，请按 Ctrl+V 粘贴');
+  }
 }
 
 async function closeOverlayAndInject() {
@@ -2100,14 +2144,28 @@ async function closeOverlayAndInject() {
     let text = '';
     if (state.recording) {
       text = await stopRecording();
+    } else if (state.transcribing && state.stopPromise) {
+      // 正在转写（用户先点了停止）：等这次转写结果，而不是拿上一轮的旧文本
+      text = await state.stopPromise;
     } else {
       text = state.lastText || '';
     }
     hideOverlay();
     if (text) await injectText(text);
+    state.lastText = '';
   } finally {
     state.overlayClosing = false;
   }
+}
+
+/** 丢弃本次输入：停止录音 / 取消转写、隐藏浮窗，不注入任何文本。 */
+function cancelOverlay() {
+  writeLog('cancelOverlay');
+  state.session += 1;
+  cancelRecording();
+  state.lastText = '';
+  hideOverlay();
+  notify('ASR 语音输入法', '已取消本次输入');
 }
 
 async function toggleOverlay() {
@@ -2145,6 +2203,20 @@ function setupControl() {
   } catch (e) {
     logErr(e);
   }
+}
+
+async function setInjectOptions(msg) {
+  if (!state.config) return;
+  state.config.inject = Object.assign({ restoreClipboard: true }, state.config.inject || {});
+  if (typeof msg.restoreClipboard === 'boolean') {
+    state.config.inject.restoreClipboard = msg.restoreClipboard;
+  }
+  saveConfig();
+  sendToUI({
+    type: 'toast',
+    text: state.config.inject.restoreClipboard ? '注入后会恢复原剪贴板内容' : '注入后保留识别文本在剪贴板',
+  });
+  await refreshStats();
 }
 
 /* ------------------------------ 消息分发 ------------------------------ */
@@ -2286,6 +2358,12 @@ function handleMessage(raw, view) {
       break;
     case 'overlay-close':
       closeOverlayAndInject().catch(logErr);
+      break;
+    case 'overlay-cancel':
+      cancelOverlay();
+      break;
+    case 'inject:set':
+      setInjectOptions(msg).catch(logErr);
       break;
     default:
       break;

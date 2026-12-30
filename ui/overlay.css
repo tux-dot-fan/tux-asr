@@ -119,6 +119,30 @@ body {
   background: linear-gradient(135deg, #f06469, #d93a40);
 }
 
+.ov-cancel {
+  appearance: none;
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ov-cancel:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ov-cancel:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .ov-status {
   color: var(--muted);
   font-size: 12px;

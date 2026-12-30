@@ -34,6 +34,7 @@ const els = {
   shortcutBinding: $('shortcut-binding'),
   btnShortcutInstall: $('btn-shortcut-install'),
   btnShortcutRemove: $('btn-shortcut-remove'),
+  injectRestore: $('inject-restore-clipboard'),
   shortcutStatus: $('shortcut-status'),
   envLog: $('env-log'),
   timer: $('timer'),
@@ -701,6 +702,10 @@ function onStats(msg) {
     ? t('已配置：{model} @ {url}', { model: ai.model || '', url: ai.base_url || '' })
     : t('未配置 API Key');
 
+  if (msg.inject && document.activeElement !== els.injectRestore) {
+    els.injectRestore.checked = msg.inject.restoreClipboard !== false;
+  }
+
   if (msg.shortcut) {
     ui.shortcutInstalled = Boolean(msg.shortcut.installed);
     if (document.activeElement !== els.shortcutBinding && msg.shortcut.binding) {
@@ -938,6 +943,10 @@ els.btnShortcutInstall.addEventListener('click', () => {
 
 els.btnShortcutRemove.addEventListener('click', () => {
   native('uninstall-shortcut');
+});
+
+els.injectRestore.addEventListener('change', () => {
+  native('inject:set', { restoreClipboard: els.injectRestore.checked });
 });
 
 els.btnVadApply.addEventListener('click', () => {
