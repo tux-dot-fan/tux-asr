@@ -1,3 +1,10 @@
+tux-asr (0.3.1-1) unstable; urgency=medium
+
+  * Stop showing a desktop notification on every successful text injection
+    (the text is already at the cursor; only failures notify now)
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 17:45:00 +0800
+
 tux-asr (0.3.0-1) unstable; urgency=medium
 
   * Hotwords: dictionary lines without '=>' are hotwords; new tone-less pinyin pass rewrites

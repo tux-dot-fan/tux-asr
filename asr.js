@@ -2611,7 +2611,7 @@ async function injectText(text) {
       await setClipboard(previousClipboard);
       writeLog('clipboard restored');
     }
-    notify('ASR 语音输入法', '已注入文本');
+    // 注入成功不再弹通知：文字已经出现在光标处，每次弹一条太吵（失败时才提示）
   } else {
     notify('ASR 语音输入法', '已复制到剪贴板，请按 Ctrl+V 粘贴');
   }
