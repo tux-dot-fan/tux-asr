@@ -30,21 +30,25 @@
 
 ## 界面预览
 
-| 容器管理（选中服务状态 / 资源占用） | ASR 模型（下载进度 + VAD 参数） |
+**① 浮窗输入（主角）**：按下 `<Super><Alt>a` 弹出浮窗，边说话边转写，再按一次关闭并把文本注入光标处。
+
+<p>
+  <img src="docs/screenshots/05-overlay.png" width="620" alt="Overlay 浮窗">
+</p>
+
+**② 主界面**：语音输入（同一条链路的面板版，可不唤起浮窗直接用）、以及给浮窗当后台的管理页。
+
+| 语音输入（面板录音 + 实时转写） | 容器管理（选服务 / 启停 / 资源占用） |
 |---|---|
-| ![容器管理](docs/screenshots/01-containers.png) | ![ASR 模型](docs/screenshots/02-models.png) |
+| ![语音输入](docs/screenshots/03-voice-input.png) | ![容器管理](docs/screenshots/01-containers.png) |
 
-| 语音输入（录音中实时识别） | 快捷键 / Overlay |
+| ASR 模型（切换模型 + 下载进度 + VAD 参数） | 快捷键 / Overlay 设置 |
 |---|---|
-| ![语音输入](docs/screenshots/03-voice-input.png) | ![快捷键](docs/screenshots/04-shortcut.png) |
+| ![ASR 模型](docs/screenshots/02-models.png) | ![快捷键](docs/screenshots/04-shortcut.png) |
 
-| AI 总结（OpenAI 兼容接口） | Overlay 浮窗（`<Super><Alt>a` 唤出） |
+| AI 总结（OpenAI 兼容接口） | 英文界面（`EN / 中文` 一键切换） |
 |---|---|
-| ![AI 总结](docs/screenshots/06-ai.png) | ![Overlay 浮窗](docs/screenshots/05-overlay.png) |
-
-英文界面（侧栏底部 `EN / 中文` 按钮切换，或跟随系统语言）：
-
-![English UI](docs/screenshots/07-en-containers.png)
+| ![AI 总结](docs/screenshots/06-ai.png) | ![English UI](docs/screenshots/07-en-containers.png) |
 
 > 截图为界面示意（示例数据），实际显示的服务器、模型与统计数据取决于本机状态。
 
