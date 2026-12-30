@@ -35,6 +35,7 @@ const els = {
   btnShortcutInstall: $('btn-shortcut-install'),
   btnShortcutRemove: $('btn-shortcut-remove'),
   injectRestore: $('inject-restore-clipboard'),
+  autostart: $('autostart-enabled'),
   shortcutStatus: $('shortcut-status'),
   envLog: $('env-log'),
   timer: $('timer'),
@@ -705,6 +706,9 @@ function onStats(msg) {
   if (msg.inject && document.activeElement !== els.injectRestore) {
     els.injectRestore.checked = msg.inject.restoreClipboard !== false;
   }
+  if (msg.autostart && document.activeElement !== els.autostart) {
+    els.autostart.checked = Boolean(msg.autostart.enabled);
+  }
 
   if (msg.shortcut) {
     ui.shortcutInstalled = Boolean(msg.shortcut.installed);
@@ -952,6 +956,10 @@ els.btnShortcutRemove.addEventListener('click', () => {
 
 els.injectRestore.addEventListener('change', () => {
   native('inject:set', { restoreClipboard: els.injectRestore.checked });
+});
+
+els.autostart.addEventListener('change', () => {
+  native('autostart:set', { enabled: els.autostart.checked });
 });
 
 els.btnVadApply.addEventListener('click', () => {

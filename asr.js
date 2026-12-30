@@ -48,6 +48,8 @@ const SHORTCUT_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keyb
 const SHORTCUT_KEY_SCHEMA = `org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:${SHORTCUT_PATH}`;
 const DEFAULT_BINDING = '<Super><Alt>a';
 const AI_CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'ai.json']);
+const AUTOSTART_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'autostart']);
+const AUTOSTART_FILE = GLib.build_filenamev([AUTOSTART_DIR, 'local.asrapp.Asr.desktop']);
 const DEFAULT_AI_PROMPT = '请用简洁的中文总结下面这段语音转写内容，保留关键信息，只输出总结结果。';
 const DEFAULT_AI = {
   base_url: 'https://api.deepseek.com/v1',
@@ -438,6 +440,44 @@ function saveConfig(cfg) {
     GLib.file_set_contents(CONFIG_FILE, JSON.stringify(cfg || state.config, null, 2));
   } catch (e) {
     logErr(e);
+  }
+}
+
+/* ---------- 开机自启动（XDG autostart，后台隐藏启动） ---------- */
+
+function autostartEnabled() {
+  return GLib.file_test(AUTOSTART_FILE, GLib.FileTest.EXISTS);
+}
+
+function setAutostart(enabled) {
+  try {
+    if (enabled) {
+      GLib.mkdir_with_parents(AUTOSTART_DIR, 0o755);
+      const exec = `"${GLib.build_filenamev([APP_DIR, 'launch.sh'])}" --hidden`;
+      const content =
+        [
+          '[Desktop Entry]',
+          'Type=Application',
+          'Name=ASR Voice Input',
+          'Name[zh_CN]=ASR 语音输入法',
+          'Comment=Start the offline voice input method in the background so the shortcut works immediately',
+          'Comment[zh_CN]=后台启动离线语音输入法，让全局快捷键随时可用',
+          `Exec=${exec}`,
+          'Icon=asr',
+          'Terminal=false',
+          'NoDisplay=true',
+          'X-GNOME-Autostart-enabled=true',
+          '',
+        ].join('\n');
+      GLib.file_set_contents(AUTOSTART_FILE, content);
+    } else if (GLib.file_test(AUTOSTART_FILE, GLib.FileTest.EXISTS)) {
+      Gio.File.new_for_path(AUTOSTART_FILE).delete(null);
+    }
+    writeLog(`autostart set to ${enabled}`);
+    return true;
+  } catch (e) {
+    logErr(e);
+    return false;
   }
 }
 
@@ -1327,6 +1367,7 @@ async function refreshStats() {
       },
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
+      autostart: { enabled: autostartEnabled() },
       busy: [...state.busy],
     });
   } finally {
@@ -2388,6 +2429,14 @@ function handleMessage(raw, view) {
       break;
     case 'inject:set':
       setInjectOptions(msg).catch(logErr);
+      break;
+    case 'autostart:set':
+      if (setAutostart(Boolean(msg.enabled))) {
+        sendToUI({ type: 'toast', text: msg.enabled ? '已开启开机自启动（后台常驻）' : '已关闭开机自启动' });
+      } else {
+        sendToUI({ type: 'toast', text: '设置开机自启动失败' });
+      }
+      refreshStats().catch(logErr);
       break;
     default:
       break;
