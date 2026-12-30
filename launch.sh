@@ -20,4 +20,4 @@ mkdir -p "$LOG_DIR"
 } >> "$LOG_FILE" 2>&1
 
 exec >> "$LOG_FILE" 2>&1
-exec /usr/bin/gjs -m "$SELF_DIR/asr.js"
+exec /usr/bin/gjs -m "$SELF_DIR/asr.js" "$@"

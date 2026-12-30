@@ -1,6 +1,6 @@
 # Maintainer: tux.fan <664543912@qq.com>
 pkgname=tux-asr
-pkgver=0.3.1
+pkgver=0.3.2
 pkgrel=1
 pkgdesc="Offline voice input method (GJS + GTK4 + WebKitGTK): shortcut overlay injects text at the cursor"
 arch=('any')
@@ -22,7 +22,7 @@ package() {
   install -d "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
   install -d "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 
-  install -m 755 launch.sh overlay-toggle.sh "$pkgdir/usr/lib/tux-asr/"
+  install -m 755 launch.sh overlay-toggle.sh packaging/stop-running-instance.sh "$pkgdir/usr/lib/tux-asr/"
   install -m 644 asr.js "$pkgdir/usr/lib/tux-asr/"
   install -m 644 ui/* "$pkgdir/usr/lib/tux-asr/ui/"
   install -m 644 template/app.py template/Dockerfile "$pkgdir/usr/lib/tux-asr/template/"
@@ -32,4 +32,16 @@ package() {
   install -m 644 asr.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
 
   install -Dm 644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+post_install() {
+  /usr/lib/tux-asr/stop-running-instance.sh /usr/lib/tux-asr || true
+}
+
+post_upgrade() {
+  /usr/lib/tux-asr/stop-running-instance.sh /usr/lib/tux-asr || true
+}
+
+pre_remove() {
+  /usr/lib/tux-asr/stop-running-instance.sh --no-relaunch /usr/lib/tux-asr || true
 }

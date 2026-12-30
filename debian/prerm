@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+#DEBHELPER#
+
+# On removal stop the running background daemon so it does not linger with deleted files.
+case "$1" in
+  remove | deconfigure)
+    if [ -x /usr/lib/tux-asr/stop-running-instance.sh ]; then
+      /usr/lib/tux-asr/stop-running-instance.sh --no-relaunch /usr/lib/tux-asr || true
+    fi
+    ;;
+esac
+
+exit 0

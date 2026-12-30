@@ -1,5 +1,5 @@
 Name:           tux-asr
-Version:        0.3.1
+Version:        0.3.2
 Release:        1%{?dist}
 Summary:        Offline voice input method for Linux desktops (GJS + GTK4 + WebKitGTK)
 License:        GPL-3.0-or-later
@@ -50,13 +50,23 @@ install -d %{buildroot}%{_libexecdir}/tux-asr/template
 install -d %{buildroot}%{_datadir}/applications
 install -d %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
 
-install -m 755 launch.sh overlay-toggle.sh %{buildroot}%{_libexecdir}/tux-asr/
+install -m 755 launch.sh overlay-toggle.sh packaging/stop-running-instance.sh %{buildroot}%{_libexecdir}/tux-asr/
 install -m 644 asr.js %{buildroot}%{_libexecdir}/tux-asr/
 install -m 644 ui/* %{buildroot}%{_libexecdir}/tux-asr/ui/
 install -m 644 template/app.py template/Dockerfile %{buildroot}%{_libexecdir}/tux-asr/template/
 install -m 755 packaging/bin/tux-asr %{buildroot}%{_bindir}/tux-asr
 install -m 644 packaging/local.asrapp.Asr.desktop %{buildroot}%{_datadir}/applications/
 install -m 644 asr.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/
+
+%post
+if [ -x %{_libexecdir}/tux-asr/stop-running-instance.sh ]; then
+  %{_libexecdir}/tux-asr/stop-running-instance.sh %{_libexecdir}/tux-asr || :
+fi
+
+%preun
+if [ "$1" -eq 0 ] && [ -x %{_libexecdir}/tux-asr/stop-running-instance.sh ]; then
+  %{_libexecdir}/tux-asr/stop-running-instance.sh --no-relaunch %{_libexecdir}/tux-asr || :
+fi
 
 %files
 %{_bindir}/tux-asr

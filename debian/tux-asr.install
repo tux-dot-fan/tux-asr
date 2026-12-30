@@ -1,5 +1,6 @@
 asr.js usr/lib/tux-asr/
 launch.sh usr/lib/tux-asr/
+packaging/stop-running-instance.sh usr/lib/tux-asr/
 overlay-toggle.sh usr/lib/tux-asr/
 ui usr/lib/tux-asr/
 template/app.py usr/lib/tux-asr/template/

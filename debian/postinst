@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+#DEBHELPER#
+
+# After unpacking new files, stop the instance that is still running the previous code and
+# try to relaunch the new one hidden in the background (shortcut stays available).
+case "$1" in
+  configure)
+    if [ -x /usr/lib/tux-asr/stop-running-instance.sh ]; then
+      /usr/lib/tux-asr/stop-running-instance.sh /usr/lib/tux-asr || true
+    fi
+    ;;
+esac
+
+exit 0

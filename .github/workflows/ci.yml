@@ -102,6 +102,18 @@ jobs:
           grep -q '^Exec=/usr/bin/tux-asr' /usr/share/applications/local.asrapp.Asr.desktop
           echo "--- smoke test (installed app) ---"
           xvfb-run -a gjs -m /usr/lib/tux-asr/asr.js --smoke
+          echo "--- wrapper smoke (tux-asr --smoke, checks args pass through launch.sh) ---"
+          timeout 60 xvfb-run -a /usr/bin/tux-asr --smoke
+          echo "--- background mode: --hidden must stay alive (autostart / upgrade relaunch) ---"
+          set +e
+          timeout 8 xvfb-run -a /usr/bin/tux-asr --hidden >/dev/null 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" != "124" ]; then
+            echo "tux-asr --hidden exited early (rc=$rc): background daemon mode is broken"
+            exit 1
+          fi
+          echo "ok: still running after 8s"
 
   # ---------------------------------------------------------------------
   # 4. RPM package, built in a Fedora container (rpm-build is not on Ubuntu)
