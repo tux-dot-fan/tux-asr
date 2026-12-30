@@ -5,6 +5,22 @@
 
 界面用 WebKitGTK 6.0 加载本地 HTML/CSS/JS，逻辑与系统交互（Docker 服务管理、模型下载、录音、剪贴板、快捷键、文本注入）由 GJS 完成。
 
+## 界面预览
+
+| 容器管理（选中服务状态 / 资源占用） | ASR 模型（下载进度 + VAD 参数） |
+|---|---|
+| ![容器管理](docs/screenshots/01-containers.png) | ![ASR 模型](docs/screenshots/02-models.png) |
+
+| 语音输入（录音中实时识别） | 快捷键 / Overlay |
+|---|---|
+| ![语音输入](docs/screenshots/03-voice-input.png) | ![快捷键](docs/screenshots/04-shortcut.png) |
+
+| AI 总结（OpenAI 兼容接口） | Overlay 浮窗（`<Super><Alt>a` 唤出） |
+|---|---|
+| ![AI 总结](docs/screenshots/06-ai.png) | ![Overlay 浮窗](docs/screenshots/05-overlay.png) |
+
+> 截图为界面示意（示例数据），实际显示的服务器、模型与统计数据取决于本机状态。
+
 ## 界面结构（左侧导航 → 右侧详情）
 
 ### 容器管理
@@ -85,6 +101,7 @@ asr/
 │   └── overlay.js
 ├── asr.svg              # 应用图标
 ├── asr.desktop          # 桌面入口
+├── docs/screenshots/    # README 用的界面截图
 └── README.md
 ```
 
