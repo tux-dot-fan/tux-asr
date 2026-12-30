@@ -1,0 +1,2386 @@
+#!/usr/bin/env -S gjs -m
+// ASR 语音助手 —— GJS + GTK4 + WebKitGTK 6.0
+// 功能：
+//   1. 多 ASR 服务管理：选择/添加/启动/停止/环境安装与卸载，CPU / 内存 / 存储统计
+//   2. 录音并实时识别（录音过程中周期性把已录音频送去识别），停止后自动复制文本，可编辑后再复制
+//   3. 全局快捷键 + overlay：按快捷键显示不抢焦点的浮窗（录音按钮 + 识别结果），
+//      再按一次快捷键关闭并把文本注入到之前的输入框（剪贴板 + ydotool Ctrl+V）
+
+import Adw from 'gi://Adw?version=1';
+import Gdk from 'gi://Gdk?version=4.0';
+import Gio from 'gi://Gio';
+import Gtk from 'gi://Gtk?version=4.0';
+import GLib from 'gi://GLib';
+import WebKit from 'gi://WebKit?version=6.0';
+
+const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
+const APP_DIR = GLib.path_get_dirname(SCRIPT_PATH);
+const UI_URI = GLib.filename_to_uri(GLib.build_filenamev([APP_DIR, 'ui', 'index.html']), null);
+const OVERLAY_URI = GLib.filename_to_uri(GLib.build_filenamev([APP_DIR, 'ui', 'overlay.html']), null);
+const TEMPLATE_DIR = GLib.build_filenamev([APP_DIR, 'template']);
+const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'asr-app']);
+const CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'services.json']);
+const APP_DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'asr-app']);
+const APP_SERVICES_DIR = GLib.build_filenamev([APP_DATA_DIR, 'services']);
+const SHARED_MODELS_DIR = GLib.build_filenamev([APP_DATA_DIR, 'models']);
+const LLM_DIR = GLib.build_filenamev([APP_DATA_DIR, 'llm']);
+const LLM_COMPOSE = GLib.build_filenamev([LLM_DIR, 'docker-compose.yml']);
+const LLM_CONTAINER = 'asr-llm';
+const LLM_IMAGE = 'ghcr.io/ggml-org/llama.cpp:server';
+const LLM_PORT = 8080;
+const LLM_URL = 'http://127.0.0.1:8080/v1';
+const LLM_HEALTH_URL = 'http://127.0.0.1:8080/health';
+const LOG_FILE = GLib.build_filenamev([GLib.get_user_cache_dir(), 'asr-app', 'asr-app.log']);
+const DOCKER = GLib.getenv('ASR_DOCKER') || '/usr/bin/docker';
+const RECORDER = GLib.getenv('ASR_RECORDER') || 'pw-record';
+const SAMPLE_RATE = 16000;
+const PARTIAL_INTERVAL_MS = 1500;
+const MAX_PARTIAL_SECONDS = 45;
+const STATS_INTERVAL_MS = 2500;
+const DISABLE_INJECT = GLib.getenv('ASR_DISABLE_INJECT') === '1';
+const START_OVERLAY = GLib.getenv('ASR_START_OVERLAY') === '1' || ARGV.includes('--overlay');
+const OVERLAY_TOGGLE_SH = GLib.build_filenamev([APP_DIR, 'overlay-toggle.sh']);
+const SHORTCUT_SCHEMA = 'org.gnome.settings-daemon.plugins.media-keys';
+const SHORTCUT_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/asr-overlay/';
+const SHORTCUT_KEY_SCHEMA = `org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:${SHORTCUT_PATH}`;
+const DEFAULT_BINDING = '<Super><Alt>a';
+const AI_CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'ai.json']);
+const DEFAULT_AI_PROMPT = '请用简洁的中文总结下面这段语音转写内容，保留关键信息，只输出总结结果。';
+const DEFAULT_AI = {
+  base_url: 'https://api.deepseek.com/v1',
+  api_key: '',
+  model: 'deepseek-chat',
+  prompt: DEFAULT_AI_PROMPT,
+};
+
+function loadAiConfig() {
+  try {
+    if (GLib.file_test(AI_CONFIG_FILE, GLib.FileTest.EXISTS)) {
+      const [ok, data] = GLib.file_get_contents(AI_CONFIG_FILE);
+      if (ok && data) {
+        const obj = JSON.parse(new TextDecoder().decode(data));
+        if (obj && typeof obj === 'object') {
+          return Object.assign({}, DEFAULT_AI, obj);
+        }
+      }
+    }
+  } catch (e) {
+    writeLog('ai config load error: ' + e.message);
+  }
+  return Object.assign({}, DEFAULT_AI);
+}
+
+function saveAiConfig(ai) {
+  try {
+    GLib.mkdir_with_parents(CONFIG_DIR, 0o755);
+    GLib.file_set_contents(AI_CONFIG_FILE, JSON.stringify(ai, null, 2));
+    spawnSyncQuiet(['chmod', '600', AI_CONFIG_FILE]);
+  } catch (e) {
+    logErr(e);
+  }
+}
+
+const VAD_MODEL = {
+  id: 'silero-vad',
+  name: 'Silero VAD',
+  path: 'silero_vad.onnx',
+  url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx',
+  minBytes: 1024,
+  sizeBytes: 643854,
+};
+
+const MODELS = [
+  {
+    id: 'sense-voice',
+    name: 'SenseVoiceSmall',
+    type: 'sense_voice',
+    quantization: 'int8',
+    desc: '多语种（中/英/日/韩/粤），自带标点与 ITN，CPU 速度快，推荐默认使用。',
+    files: [
+      {
+        path: 'sense-voice/model.int8.onnx',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx',
+        minBytes: 100 * 1024 * 1024,
+        sizeBytes: 239200000,
+      },
+      {
+        path: 'sense-voice/tokens.txt',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt',
+        minBytes: 1024,
+        sizeBytes: 309000,
+      },
+    ],
+  },
+  {
+    id: 'paraformer-zh',
+    name: 'Paraformer-zh',
+    type: 'paraformer',
+    quantization: 'int8',
+    desc: '中文非自回归模型，速度极快；输出不带标点，适合中文短句/转写。',
+    files: [
+      {
+        path: 'paraformer-zh/model.int8.onnx',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09/resolve/main/model.int8.onnx',
+        minBytes: 100 * 1024 * 1024,
+        sizeBytes: 227300000,
+      },
+      {
+        path: 'paraformer-zh/tokens.txt',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09/resolve/main/tokens.txt',
+        minBytes: 1024,
+        sizeBytes: 100000,
+      },
+    ],
+  },
+  {
+    id: 'paraformer-zh-small',
+    name: 'Paraformer-zh-small',
+    type: 'paraformer',
+    quantization: 'int8',
+    desc: '中文轻量版 Paraformer（int8 约 82MB），更省内存，精度略低。',
+    files: [
+      {
+        path: 'paraformer-zh-small/model.int8.onnx',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/model.int8.onnx',
+        minBytes: 50 * 1024 * 1024,
+        sizeBytes: 81800000,
+      },
+      {
+        path: 'paraformer-zh-small/tokens.txt',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/tokens.txt',
+        minBytes: 1024,
+        sizeBytes: 100000,
+      },
+    ],
+  },
+  {
+    id: 'whisper-small',
+    name: 'Whisper small',
+    type: 'whisper',
+    quantization: 'int8',
+    desc: '多语种 Whisper small（int8，共约 375MB），CPU 上比 SenseVoice 慢，默认中文识别。',
+    files: [
+      {
+        path: 'whisper-small/small-encoder.int8.onnx',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx',
+        minBytes: 50 * 1024 * 1024,
+        sizeBytes: 112400000,
+      },
+      {
+        path: 'whisper-small/small-decoder.int8.onnx',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx',
+        minBytes: 100 * 1024 * 1024,
+        sizeBytes: 262200000,
+      },
+      {
+        path: 'whisper-small/small-tokens.txt',
+        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt',
+        minBytes: 1024,
+        sizeBytes: 800000,
+      },
+    ],
+  },
+];
+
+const LLM_MODELS = [
+  {
+    id: 'qwen3-0.6b',
+    name: 'Qwen3-0.6B（Q4_K_M）',
+    file: 'Qwen3-0.6B-Q4_K_M.gguf',
+    url: 'https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf',
+    sizeBytes: 396705472,
+    minBytes: 380 * 1024 * 1024,
+    desc: '约 378MB，CPU 速度快，适合摘要/改写/问答等简单任务。',
+  },
+  {
+    id: 'qwen3-1.7b',
+    name: 'Qwen3-1.7B（Q4_K_M）',
+    file: 'Qwen3-1.7B-Q4_K_M.gguf',
+    url: 'https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf',
+    sizeBytes: 1107409472,
+    minBytes: 1050 * 1024 * 1024,
+    desc: '约 1.03GB，效果更好一些，CPU 速度比 0.6B 慢。',
+  },
+];
+
+/* ------------------------------ 基础工具 ------------------------------ */
+
+function writeLog(msg) {
+  try {
+    GLib.mkdir_with_parents(GLib.path_get_dirname(LOG_FILE), 0o755);
+    const file = Gio.File.new_for_path(LOG_FILE);
+    const stream = file.append_to(Gio.FileCreateFlags.NONE, null);
+    stream.write_all(`${new Date().toISOString()} ${msg}\n`, null);
+    stream.close(null);
+  } catch (e) {
+    /* 忽略日志写入失败 */
+  }
+}
+
+function logErr(e) {
+  const msg = `${e && e.message ? e.message : e}`;
+  printerr(`[asr] ${msg}`);
+  if (e && e.stack) printerr(e.stack);
+  writeLog(`ERROR ${msg}${e && e.stack ? '\n' + e.stack : ''}`);
+}
+
+function lastLine(text) {
+  const lines = String(text || '').trim().split('\n').filter(Boolean);
+  return lines.length ? lines[lines.length - 1] : '未知错误';
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return null;
+  }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => {
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+      resolve();
+      return GLib.SOURCE_REMOVE;
+    });
+  });
+}
+
+function fileSize(path) {
+  try {
+    const info = Gio.File.new_for_path(path).query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null);
+    return info.get_size();
+  } catch (e) {
+    return 0;
+  }
+}
+
+/** 执行命令并收集 stdout/stderr（异步，不阻塞 UI）。 */
+function runCommand(argv) {
+  return new Promise(resolve => {
+    let proc;
+    try {
+      proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+    } catch (e) {
+      resolve({ exitCode: -1, stdout: '', stderr: e.message });
+      return;
+    }
+    proc.communicate_utf8_async(null, null, (p, res) => {
+      try {
+        const [, stdout, stderr] = p.communicate_utf8_finish(res);
+        resolve({ exitCode: p.get_exit_status(), stdout: stdout || '', stderr: stderr || '' });
+      } catch (e) {
+        resolve({ exitCode: -1, stdout: '', stderr: e.message });
+      }
+    });
+  });
+}
+
+/** 静默执行命令（不需要输出）；用于会 fork 到后台保持存活的工具（如 wl-copy）。 */
+function runQuiet(argv) {
+  return new Promise(resolve => {
+    let proc;
+    try {
+      proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+    } catch (e) {
+      resolve({ exitCode: -1, stdout: '', stderr: e.message });
+      return;
+    }
+    proc.wait_async(null, (p, res) => {
+      try {
+        p.wait_finish(res);
+        resolve({ exitCode: p.get_exit_status(), stdout: '', stderr: '' });
+      } catch (e) {
+        resolve({ exitCode: -1, stdout: '', stderr: e.message });
+      }
+    });
+  });
+}
+
+/** 执行命令并把输出逐行回调（合并 stderr）。用于展示构建/安装进度。 */
+function runCommandStream(argv, onLine) {
+  return new Promise(resolve => {
+    let proc;
+    try {
+      proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE);
+    } catch (e) {
+      resolve({ exitCode: -1 });
+      return;
+    }
+    const input = new Gio.DataInputStream({ base_stream: proc.get_stdout_pipe() });
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      proc.wait_async(null, (p, res) => {
+        try {
+          p.wait_finish(res);
+        } catch (e) {
+          /* ignore */
+        }
+        resolve({ exitCode: p.get_exit_status() });
+      });
+    };
+    const readNext = () => {
+      input.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, res) => {
+        try {
+          const [line] = s.read_line_finish_utf8(res);
+          if (line === null) {
+            finish();
+            return;
+          }
+          if (line.trim() && onLine) onLine(line);
+          readNext();
+        } catch (e) {
+          finish();
+        }
+      });
+    };
+    readNext();
+  });
+}
+
+/** 把 s16le / 16kHz / 单声道 PCM 包装成 WAV。 */
+function buildWav(pcm) {
+  const dataLen = pcm.length - (pcm.length % 2);
+  const out = new Uint8Array(44 + dataLen);
+  const dv = new DataView(out.buffer);
+  const writeStr = (off, s) => {
+    for (let i = 0; i < s.length; i++) out[off + i] = s.charCodeAt(i);
+  };
+  writeStr(0, 'RIFF');
+  dv.setUint32(4, 36 + dataLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, SAMPLE_RATE, true);
+  dv.setUint32(28, SAMPLE_RATE * 2, true);
+  dv.setUint16(32, 2, true);
+  dv.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  dv.setUint32(40, dataLen, true);
+  out.set(pcm.subarray(0, dataLen), 44);
+  return out;
+}
+
+/* ------------------------------ 配置与服务注册表 ------------------------------ */
+
+function slugify(name) {
+  return String(name || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function defaultConfig() {
+  const dir = GLib.getenv('ASR_SERVICE_DIR') || '/home/dean/services/sherpa-asr';
+  return {
+    active: 'sherpa-asr',
+    shortcut: { binding: DEFAULT_BINDING },
+    vad: { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
+    llm: { model: 'qwen3-0.6b' },
+    services: [
+      {
+        id: 'sherpa-asr',
+        name: 'SenseVoiceSmall（默认）',
+        dir,
+        container: GLib.getenv('ASR_CONTAINER') || 'sherpa-asr',
+        image: GLib.getenv('ASR_IMAGE') || 'sherpa-asr:local',
+        url: (GLib.getenv('ASR_SERVICE_URL') || 'http://127.0.0.1:8100').replace(/\/+$/, ''),
+        port: 8100,
+        modelsDir: SHARED_MODELS_DIR,
+        model: 'sense-voice',
+        builtin: true,
+      },
+    ],
+  };
+}
+
+function loadConfig() {
+  if (GLib.file_test(CONFIG_FILE, GLib.FileTest.EXISTS)) {
+    try {
+      const [ok, data] = GLib.file_get_contents(CONFIG_FILE);
+      if (ok && data) {
+        const obj = JSON.parse(new TextDecoder().decode(data));
+        if (obj && Array.isArray(obj.services)) {
+          if (!obj.shortcut) obj.shortcut = { binding: DEFAULT_BINDING };
+          obj.vad = Object.assign(
+            { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
+            obj.vad || {}
+          );
+          obj.llm = Object.assign({ model: 'qwen3-0.6b' }, obj.llm || {});
+          for (const s of obj.services) {
+            if (!s.model) s.model = 'sense-voice';
+          }
+          return obj;
+        }
+      }
+    } catch (e) {
+      writeLog('config load error: ' + e.message);
+    }
+  }
+  const cfg = defaultConfig();
+  saveConfig(cfg);
+  return cfg;
+}
+
+function saveConfig(cfg) {
+  try {
+    GLib.mkdir_with_parents(CONFIG_DIR, 0o755);
+    GLib.file_set_contents(CONFIG_FILE, JSON.stringify(cfg || state.config, null, 2));
+  } catch (e) {
+    logErr(e);
+  }
+}
+
+function findService(id) {
+  return state.config.services.find(s => s.id === id) || null;
+}
+
+function getActiveService() {
+  const cfg = state.config;
+  if (!cfg || !cfg.services.length) return null;
+  return cfg.services.find(s => s.id === cfg.active) || cfg.services[0];
+}
+
+/* ---------- 模型库 ---------- */
+
+function findModel(id) {
+  return MODELS.find(m => m.id === id) || null;
+}
+
+function modelTotalBytes(m) {
+  return m.files.reduce((a, f) => a + (f.sizeBytes || f.minBytes || 0), 0);
+}
+
+function modelFileInstalled(f) {
+  return fileSize(GLib.build_filenamev([SHARED_MODELS_DIR, f.path])) >= (f.minBytes || 1);
+}
+
+function modelInstalled(m) {
+  return Boolean(m) && m.files.every(modelFileInstalled);
+}
+
+function spawnSyncQuiet(argv) {
+  try {
+    const p = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+    p.wait(null);
+    return p.get_exit_status();
+  } catch (e) {
+    return -1;
+  }
+}
+
+/** 旧版把模型放在各服务自己的 models/ 目录，迁移到共享模型库（用硬链接，不额外占空间）。 */
+function migrateLegacyModels(cfg) {
+  let changed = false;
+  const legacyDirs = new Set();
+  for (const s of cfg.services) {
+    if (!s.model) {
+      s.model = 'sense-voice';
+      changed = true;
+    }
+    if (s.modelsDir && s.modelsDir !== SHARED_MODELS_DIR) legacyDirs.add(s.modelsDir);
+    if (s.builtin) legacyDirs.add(GLib.build_filenamev([s.dir, 'models']));
+    if (s.modelsDir !== SHARED_MODELS_DIR) {
+      s.modelsDir = SHARED_MODELS_DIR;
+      changed = true;
+    }
+  }
+  const rels = ['sense-voice/model.int8.onnx', 'sense-voice/tokens.txt', 'silero_vad.onnx'];
+  for (const legacyDir of legacyDirs) {
+    for (const rel of rels) {
+      const src = GLib.build_filenamev([legacyDir, rel]);
+      const dst = GLib.build_filenamev([SHARED_MODELS_DIR, rel]);
+      if (!GLib.file_test(src, GLib.FileTest.EXISTS) || GLib.file_test(dst, GLib.FileTest.EXISTS)) continue;
+      GLib.mkdir_with_parents(GLib.path_get_dirname(dst), 0o755);
+      const code = spawnSyncQuiet(['ln', src, dst]);
+      if (code !== 0) {
+        try {
+          Gio.File.new_for_path(src).copy(Gio.File.new_for_path(dst), Gio.FileCopyFlags.NONE, null, null);
+        } catch (e) {
+          logErr(e);
+          continue;
+        }
+      }
+      writeLog(`迁移模型文件：${src} -> ${dst}`);
+      changed = true;
+    }
+  }
+  if (changed) saveConfig(cfg);
+  return changed;
+}
+
+function templateHash() {
+  try {
+    const [ok1, a] = GLib.file_get_contents(GLib.build_filenamev([TEMPLATE_DIR, 'app.py']));
+    const [ok2, d] = GLib.file_get_contents(GLib.build_filenamev([TEMPLATE_DIR, 'Dockerfile']));
+    if (!ok1 || !ok2) return '';
+    const text = new TextDecoder().decode(a) + '\n--\n' + new TextDecoder().decode(d);
+    return GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, text, -1);
+  } catch (e) {
+    return '';
+  }
+}
+
+function buildHashPath(svc) {
+  return GLib.build_filenamev([svc.dir, '.build-hash']);
+}
+
+function currentBuildHash(svc) {
+  try {
+    const [ok, data] = GLib.file_get_contents(buildHashPath(svc));
+    return ok ? new TextDecoder().decode(data).trim() : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function writeBuildHash(svc) {
+  try {
+    GLib.file_set_contents(buildHashPath(svc), templateHash());
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/** 某个模型对应的容器环境变量（镜像里 app.py 根据这些变量加载对应模型）。 */
+function modelEnv(svc) {
+  const m = findModel(svc.model) || MODELS[0];
+  const vad = (state.config && state.config.vad) || {};
+  const env = [
+    ['ASR_MODEL_TYPE', m.type],
+    ['ASR_VAD_FILE', `/models/${VAD_MODEL.path}`],
+    ['ASR_VAD_THRESHOLD', String(vad.threshold ?? 0.5)],
+    ['ASR_VAD_MIN_SILENCE', String(vad.min_silence_duration ?? 0.4)],
+    ['ASR_VAD_MIN_SPEECH', String(vad.min_speech_duration ?? 0.25)],
+    ['ASR_VAD_MAX_SPEECH', String(vad.max_speech_duration ?? 20)],
+    ['ASR_AUTO_GAIN', vad.auto_gain ? '1' : '0'],
+    ['SHERPA_THREADS', '4'],
+    ['MAX_UPLOAD_MB', '200'],
+  ];
+  const fileFor = re => m.files.find(f => re.test(f.path));
+  if (m.type === 'whisper') {
+    const enc = fileFor(/encoder/);
+    const dec = fileFor(/decoder/);
+    const tok = fileFor(/tokens/);
+    env.push(['ASR_ENCODER_FILE', `/models/${enc.path}`]);
+    env.push(['ASR_DECODER_FILE', `/models/${dec.path}`]);
+    env.push(['ASR_TOKENS_FILE', `/models/${tok.path}`]);
+    env.push(['ASR_LANGUAGE', 'zh']);
+  } else {
+    const mdl = fileFor(/model\./);
+    const tok = fileFor(/tokens/);
+    env.push(['ASR_MODEL_FILE', `/models/${mdl.path}`]);
+    env.push(['ASR_TOKENS_FILE', `/models/${tok.path}`]);
+  }
+  return env;
+}
+
+function composeYaml(svc) {
+  const envLines = modelEnv(svc).map(([k, v]) => `      ${k}: "${v}"`).join('\n');
+  // 默认服务沿用原来的 compose 服务名，避免与已有容器（project+service 标签）冲突
+  const serviceName = svc.builtin ? svc.container : 'asr';
+  return `services:
+  ${serviceName}:
+    build: .
+    image: ${svc.image}
+    container_name: ${svc.container}
+    restart: unless-stopped
+    security_opt:
+      - apparmor=unconfined
+    ports:
+      - "127.0.0.1:${svc.port}:8100"
+    volumes:
+      - "${SHARED_MODELS_DIR}:/models:ro"
+    environment:
+${envLines}
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+`;
+}
+
+function ensureServiceFiles(svc) {
+  GLib.mkdir_with_parents(svc.dir, 0o755);
+  for (const f of ['app.py', 'Dockerfile']) {
+    const src = GLib.build_filenamev([TEMPLATE_DIR, f]);
+    const dst = GLib.build_filenamev([svc.dir, f]);
+    Gio.File.new_for_path(src).copy(Gio.File.new_for_path(dst), Gio.FileCopyFlags.OVERWRITE, null, null);
+  }
+  const compose = GLib.build_filenamev([svc.dir, 'docker-compose.yml']);
+  GLib.file_set_contents(compose, composeYaml(svc));
+  return compose;
+}
+
+function getDownloadCtrl(id) {
+  if (!state.downloads[id]) {
+    state.downloads[id] = { paused: false, canceled: false, proc: null, last: null };
+  }
+  return state.downloads[id];
+}
+
+function cleanupDownloadCtrl(id) {
+  delete state.downloads[id];
+}
+
+/** 可被暂停/取消跟踪的命令（返回 stdout/stderr）。 */
+function runTracked(argv, ctrl) {
+  return new Promise(resolve => {
+    let proc;
+    try {
+      proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+    } catch (e) {
+      resolve({ exitCode: -1, stdout: '', stderr: e.message });
+      return;
+    }
+    ctrl.proc = proc;
+    proc.communicate_utf8_async(null, null, (p, res) => {
+      try {
+        const [, stdout, stderr] = p.communicate_utf8_finish(res);
+        if (ctrl.proc === proc) ctrl.proc = null;
+        resolve({ exitCode: p.get_exit_status(), stdout: stdout || '', stderr: stderr || '' });
+      } catch (e) {
+        if (ctrl.proc === proc) ctrl.proc = null;
+        resolve({ exitCode: -1, stdout: '', stderr: e.message });
+      }
+    });
+  });
+}
+
+async function ensureFilesGeneric(baseDir, files, log, progress, ctrl) {
+  ctrl = ctrl || getDownloadCtrl('download');
+  ctrl.baseDir = baseDir;
+  const pending = files.filter(f =>
+    fileSize(GLib.build_filenamev([baseDir, f.path])) < (f.minBytes || 1)
+  );
+  const report = info => {
+    if (progress) progress(info);
+  };
+  try {
+    for (const f of files) {
+      const dest = GLib.build_filenamev([baseDir, f.path]);
+      GLib.mkdir_with_parents(GLib.path_get_dirname(dest), 0o755);
+      if (fileSize(dest) >= (f.minBytes || 1)) {
+        log(`已存在：${f.path}`);
+        continue;
+      }
+      if (ctrl.canceled) throw new Error('cancelled');
+      const idx = pending.indexOf(f);
+      log(`下载 ${f.path} …`);
+      const part = dest + '.part';
+      const total = f.sizeBytes || 0;
+      let lastSize = fileSize(part);
+      let lastTime = GLib.get_monotonic_time();
+      let speedEma = 0;
+      let timer = 0;
+      if (progress) {
+        timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+          const size = fileSize(part);
+          const now = GLib.get_monotonic_time();
+          const dt = (now - lastTime) / 1e6;
+          const inst = dt > 0 ? Math.max(0, (size - lastSize) / dt) : 0;
+          if (inst > 0) speedEma = speedEma > 0 ? speedEma * 0.6 + inst * 0.4 : inst;
+          lastSize = size;
+          lastTime = now;
+          const info = {
+            file: f.path, index: idx, count: pending.length,
+            downloaded: size, total, speed: speedEma, paused: ctrl.paused,
+          };
+          ctrl.last = info;
+          report(info);
+          return GLib.SOURCE_CONTINUE;
+        });
+      }
+      try {
+        let fresh = false;
+        while (!ctrl.canceled) {
+          if (ctrl.paused) {
+            await sleep(250);
+            continue;
+          }
+          const resumable = fileSize(part) > 0;
+          const argv = ['curl', '-L', '--fail', '--silent', '--show-error'];
+          if (resumable) argv.push('-C', '-');
+          argv.push('-o', part, f.url);
+          const r = await runTracked(argv, ctrl);
+          if (ctrl.canceled) break;
+          if (ctrl.paused) continue;
+          if (r.exitCode === 0) break;
+          // 续传失败（例如服务器不支持 Range）时删掉 .part 重试一次
+          if (resumable && !fresh) {
+            fresh = true;
+            try {
+              Gio.File.new_for_path(part).delete(null);
+            } catch (e) {
+              /* ignore */
+            }
+            lastSize = 0;
+            speedEma = 0;
+            lastTime = GLib.get_monotonic_time();
+            continue;
+          }
+          throw new Error(`下载失败 ${f.path}: ${lastLine(r.stderr || r.stdout)}`);
+        }
+        if (ctrl.canceled) throw new Error('cancelled');
+      } finally {
+        if (timer) {
+          GLib.source_remove(timer);
+          timer = 0;
+        }
+      }
+      if (fileSize(part) < (f.minBytes || 1)) throw new Error(`下载文件过小：${f.path}（${fileSize(part)} bytes）`);
+      Gio.File.new_for_path(part).move(Gio.File.new_for_path(dest), Gio.FileCopyFlags.OVERWRITE, null, null);
+      log(`完成：${f.path}`);
+    }
+    report({ done: true });
+  } catch (e) {
+    if (ctrl.canceled) {
+      for (const f of files) {
+        try {
+          Gio.File.new_for_path(GLib.build_filenamev([baseDir, f.path + '.part'])).delete(null);
+        } catch (x) {
+          /* ignore */
+        }
+      }
+      report({ done: true, canceled: true });
+      throw new Error('cancelled');
+    }
+    report({ done: true, error: true });
+    throw e;
+  }
+}
+
+async function ensureModelFiles(m, log, progress, ctrl) {
+  if (!m) return;
+  const files = m.files.slice();
+  files.push(VAD_MODEL);
+  return ensureFilesGeneric(SHARED_MODELS_DIR, files, log, progress, ctrl || getDownloadCtrl(m.id));
+}
+
+async function ensureLlmFiles(m, log, progress, ctrl) {
+  if (!m) return;
+  return ensureFilesGeneric(LLM_DIR, [{
+    path: m.file,
+    url: m.url,
+    sizeBytes: m.sizeBytes,
+    minBytes: m.minBytes,
+  }], log, progress, ctrl || getDownloadCtrl(m.id));
+}
+
+function pauseModelDownload(id) {
+  const ctrl = state.downloads[id];
+  if (!ctrl) return;
+  ctrl.paused = !ctrl.paused;
+  if (ctrl.paused && ctrl.proc) {
+    try {
+      ctrl.proc.send_signal(15);
+    } catch (e) {
+      logErr(e);
+    }
+  }
+  if (ctrl.last) {
+    const baseDir = ctrl.baseDir || SHARED_MODELS_DIR;
+    const part = GLib.build_filenamev([baseDir, ctrl.last.file + '.part']);
+    sendToUI({ type: 'progress', id, ...ctrl.last, paused: ctrl.paused, downloaded: fileSize(part) });
+  }
+  sendToUI({ type: 'toast', text: ctrl.paused ? '已暂停下载' : '继续下载' });
+}
+
+function cancelModelDownload(id) {
+  const ctrl = state.downloads[id];
+  if (!ctrl) return;
+  ctrl.canceled = true;
+  ctrl.paused = false;
+  if (ctrl.proc) {
+    try {
+      ctrl.proc.send_signal(15);
+    } catch (e) {
+      logErr(e);
+    }
+  }
+  sendToUI({ type: 'toast', text: '正在取消下载…' });
+}
+
+/* ------------------------------ 本地 LLM（llama.cpp + GGUF） ------------------------------ */
+
+function findLlmModel(id) {
+  return LLM_MODELS.find(m => m.id === id) || null;
+}
+
+function currentLlmModel() {
+  const id = (state.config && state.config.llm && state.config.llm.model) || 'qwen3-0.6b';
+  return findLlmModel(id) || LLM_MODELS[0];
+}
+
+function llmModelPath(m) {
+  return GLib.build_filenamev([LLM_DIR, m.file]);
+}
+
+function llmModelInstalled(m) {
+  return Boolean(m) && fileSize(llmModelPath(m)) >= m.minBytes;
+}
+
+function ensureLlmCompose() {
+  GLib.mkdir_with_parents(LLM_DIR, 0o755);
+  const m = currentLlmModel();
+  const yaml = `services:
+  llm:
+    image: ${LLM_IMAGE}
+    container_name: ${LLM_CONTAINER}
+    restart: unless-stopped
+    security_opt:
+      - apparmor=unconfined
+    ports:
+      - "127.0.0.1:${LLM_PORT}:8080"
+    volumes:
+      - "${LLM_DIR}:/models:ro"
+    command: ["-m", "/models/${m.file}", "--host", "0.0.0.0", "--port", "8080", "-c", "8192", "-t", "6", "-ngl", "0", "--alias", "${m.id}"]
+`;
+  GLib.file_set_contents(LLM_COMPOSE, yaml);
+  return LLM_COMPOSE;
+}
+
+function llmLog(msg) {
+  writeLog(`[llm] ${msg}`);
+  sendToUI({ type: 'log', text: msg });
+}
+
+function llmStreamOnLine(line) {
+  const text = line.length > 300 ? line.slice(0, 300) + '…' : line;
+  writeLog(`[llm] ${text}`);
+  sendToUI({ type: 'log', text: '  ' + text });
+}
+
+async function llmInstallEnv() {
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  state.busy.add('llm:env');
+  sendBusy();
+  const m = currentLlmModel();
+  const ctrl = getDownloadCtrl(m.id);
+  try {
+    llmLog(`安装本地 LLM 环境：${m.name}`);
+    const compose = ensureLlmCompose();
+    await ensureLlmFiles(m, llmLog, info => sendToUI({ type: 'progress', id: m.id, ...info }), ctrl);
+    llmLog('拉取 llama.cpp 镜像（首次需要下载镜像）…');
+    let r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'pull'], llmStreamOnLine);
+    if (r.exitCode !== 0) throw new Error('拉取镜像失败，请查看日志');
+    llmLog('启动容器…');
+    r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'up', '-d', '--force-recreate'], llmStreamOnLine);
+    if (r.exitCode !== 0) throw new Error('启动失败，请查看日志');
+    llmLog('本地 LLM 环境安装完成');
+    sendToUI({ type: 'toast', text: '本地 LLM 环境已就绪' });
+  } catch (e) {
+    if (e.message === 'cancelled') {
+      llmLog('已取消下载');
+      sendToUI({ type: 'toast', text: '已取消下载' });
+    } else {
+      llmLog('安装失败：' + (e.message || e));
+      sendToUI({ type: 'toast', text: '安装失败：' + (e.message || e) });
+    }
+  } finally {
+    cleanupDownloadCtrl(m.id);
+  }
+  state.busy.delete('llm:env');
+  sendBusy();
+  await refreshStats();
+}
+
+async function llmUninstallEnv() {
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  state.busy.add('llm:env');
+  sendBusy();
+  try {
+    llmLog('卸载本地 LLM 环境（容器、镜像与模型文件）…');
+    await runCommand([DOCKER, 'rm', '-f', LLM_CONTAINER]);
+    await runCommand([DOCKER, 'image', 'rm', '-f', LLM_IMAGE]);
+    await runCommand(['rm', '-rf', LLM_DIR]);
+    llmLog('本地 LLM 环境已卸载');
+    sendToUI({ type: 'toast', text: '本地 LLM 已卸载（含模型文件）' });
+  } catch (e) {
+    llmLog('卸载失败：' + (e.message || e));
+  }
+  state.busy.delete('llm:env');
+  sendBusy();
+  await refreshStats();
+}
+
+async function llmStart() {
+  const r = await runCommand([DOCKER, 'start', LLM_CONTAINER]);
+  if (r.exitCode === 0) sendToUI({ type: 'toast', text: '本地 LLM 已启动' });
+  else sendToUI({ type: 'toast', text: '启动失败：' + lastLine(r.stderr || r.stdout) });
+  await refreshStats();
+}
+
+async function llmStop() {
+  const r = await runCommand([DOCKER, 'stop', LLM_CONTAINER]);
+  if (r.exitCode === 0) sendToUI({ type: 'toast', text: '本地 LLM 已停止' });
+  else sendToUI({ type: 'toast', text: '停止失败：' + lastLine(r.stderr || r.stdout) });
+  await refreshStats();
+}
+
+async function llmSelectModel(id) {
+  const m = findLlmModel(id);
+  if (!m) return;
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  if (!llmModelInstalled(m)) {
+    sendToUI({ type: 'toast', text: '该模型尚未下载，请先点「下载」' });
+    return;
+  }
+  state.config.llm = state.config.llm || { model: 'qwen3-0.6b' };
+  state.config.llm.model = id;
+  saveConfig();
+  ensureLlmCompose();
+  state.busy.add('llm:env');
+  sendBusy();
+  try {
+    const st = await runCommand([DOCKER, 'inspect', '-f', '{{.State.Status}}', LLM_CONTAINER]);
+    if (st.exitCode === 0) {
+      llmLog(`切换本地 LLM 模型为 ${m.name}并重启容器…`);
+      const r = await runCommandStream([DOCKER, 'compose', '-f', LLM_COMPOSE, 'up', '-d', '--force-recreate'], llmStreamOnLine);
+      if (r.exitCode !== 0) throw new Error('重启失败，请查看日志');
+    }
+    llmLog(`已选择模型：${m.name}`);
+    sendToUI({ type: 'toast', text: `已切换到 ${m.name}` });
+  } catch (e) {
+    llmLog('切换失败：' + (e.message || e));
+    sendToUI({ type: 'toast', text: '切换失败：' + (e.message || e) });
+  }
+  state.busy.delete('llm:env');
+  sendBusy();
+  await refreshStats();
+}
+
+async function llmDownloadModel(id) {
+  const m = findLlmModel(id);
+  if (!m || state.busy.has('llm:model:' + id)) return;
+  if (llmModelInstalled(m)) {
+    sendToUI({ type: 'toast', text: '模型已下载' });
+    return;
+  }
+  state.busy.add('llm:model:' + id);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[llm ${id}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  const ctrl = getDownloadCtrl(id);
+  log(`下载本地 LLM 模型：${m.name}`);
+  try {
+    await ensureLlmFiles(m, log, info => sendToUI({ type: 'progress', id, ...info }), ctrl);
+    log('模型下载完成');
+    sendToUI({ type: 'toast', text: `${m.name} 下载完成` });
+  } catch (e) {
+    if (ctrl.canceled) {
+      log('已取消下载');
+      sendToUI({ type: 'toast', text: '已取消下载' });
+    } else {
+      log('下载失败：' + (e.message || e));
+      sendToUI({ type: 'toast', text: '下载失败：' + (e.message || e) });
+    }
+  } finally {
+    cleanupDownloadCtrl(id);
+  }
+  state.busy.delete('llm:model:' + id);
+  sendBusy();
+  await refreshStats();
+}
+
+async function llmDeleteModel(id) {
+  const m = findLlmModel(id);
+  if (!m || state.busy.size) return;
+  if ((state.config.llm && state.config.llm.model) === id) {
+    sendToUI({ type: 'toast', text: '该模型是当前选择的模型，请先切换再删除' });
+    return;
+  }
+  state.busy.add('llm:model:' + id);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[llm ${id}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  try {
+    await runCommand(['rm', '-f', llmModelPath(m)]);
+    log(`已删除模型文件：${m.file}`);
+    sendToUI({ type: 'toast', text: `${m.name} 已删除` });
+  } catch (e) {
+    log('删除失败：' + (e.message || e));
+  }
+  state.busy.delete('llm:model:' + id);
+  sendBusy();
+  await refreshStats();
+}
+
+function llmApplyToAi() {
+  const m = currentLlmModel();
+  const ai = state.ai || loadAiConfig();
+  ai.base_url = LLM_URL;
+  ai.model = m.id;
+  state.ai = ai;
+  saveAiConfig(ai);
+  sendToUI({ type: 'toast', text: `已将 AI 总结接口设为本地 ${m.name}` });
+  refreshStats().catch(logErr);
+}
+
+/* ------------------------------ 状态 ------------------------------ */
+
+const state = {
+  config: null,
+  window: null,
+  webview: null,
+  overlay: null,
+  overlayView: null,
+  views: new Set(),
+  readyViews: new Set(),
+  uiReady: false,
+  statsTimer: 0,
+  statsBusy: false,
+  recording: false,
+  transcribing: false,
+  session: 0,
+  recorder: null,
+  pcmPath: null,
+  wavPath: null,
+  partialTimer: 0,
+  partialBusy: false,
+  partialPaused: false,
+  errorNotified: false,
+  serviceRunning: false,
+  recordingService: null,
+  lastText: '',
+  controlExport: null,
+  overlayClosing: false,
+  ai: null,
+  downloads: {},
+  busy: new Set(),
+};
+
+/* ------------------------------ WebKit 桥接 ------------------------------ */
+
+function sendToView(view, message) {
+  if (!view) return;
+  const json = JSON.stringify(message).replace(/</g, '\\u003c');
+  const script = `window.__asrNative && window.__asrNative(${json});`;
+  view.evaluate_javascript(script, -1, null, null, null, (v, res) => {
+    try {
+      v.evaluate_javascript_finish(res);
+    } catch (e) {
+      /* 页面可能正在卸载，忽略 */
+    }
+  });
+}
+
+function sendToUI(message) {
+  for (const view of state.readyViews) sendToView(view, message);
+}
+
+function sendBusy() {
+  sendToUI({ type: 'busy', busy: [...state.busy] });
+}
+
+async function setClipboard(text) {
+  // Wayland 下用 wl-copy 更可靠（Gdk 剪贴板在某些情况下对 wl-paste 不可见）。
+  // wl-copy 会 fork 一个后台进程持有剪贴板，所以用静默方式启动并等父进程退出。
+  const r = await runQuiet(['wl-copy', String(text)]);
+  if (r.exitCode === 0) {
+    await sleep(60);
+    return;
+  }
+  const display = Gdk.Display.get_default();
+  if (display) display.get_clipboard().set(text);
+}
+
+function notify(title, body) {
+  runCommand([
+    'notify-send', '-a', 'ASR 语音助手', '-i', GLib.build_filenamev([APP_DIR, 'asr.svg']), title, body,
+  ]).catch(logErr);
+}
+
+function cleanupTempFiles() {
+  for (const p of [state.pcmPath, state.wavPath]) {
+    if (!p) continue;
+    try {
+      Gio.File.new_for_path(p).delete(null);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  state.pcmPath = null;
+  state.wavPath = null;
+}
+
+/* ------------------------------ 服务统计 ------------------------------ */
+
+async function refreshStats() {
+  if (state.statsBusy) return;
+  state.statsBusy = true;
+  try {
+    const cfg = state.config;
+    const active = getActiveService();
+
+    const [ps, imgs] = await Promise.all([
+      runCommand([DOCKER, 'ps', '-a', '--format', '{{.Names}}\t{{.State}}']),
+      runCommand([DOCKER, 'images', '--format', '{{.Repository}}:{{.Tag}}']),
+    ]);
+    const containerStates = {};
+    for (const line of (ps.stdout || '').trim().split('\n')) {
+      const [n, st] = line.split('\t');
+      if (n) containerStates[n] = (st || '').trim();
+    }
+    const imageSet = new Set((imgs.stdout || '').trim().split('\n').map(s => s.trim()).filter(Boolean));
+
+    let service = null;
+    let storage = null;
+    if (active) {
+      const [inspect, stats, health, models, image, df] = await Promise.all([
+        runCommand([DOCKER, 'inspect', '-f', '{{.State.Status}}', active.container]),
+        runCommand([DOCKER, 'stats', '--no-stream', '--format', '{{json .}}', active.container]),
+        runCommand(['curl', '-s', '--max-time', '2', `${active.url}/health`]),
+        runCommand(['du', '-sb', SHARED_MODELS_DIR]),
+        runCommand([DOCKER, 'image', 'inspect', '-f', '{{.Size}}', active.image]),
+        runCommand(['df', '-B1', '--output=avail', active.dir]),
+      ]);
+      const stateStr = inspect.exitCode === 0 ? inspect.stdout.trim() : 'missing';
+      const healthJson = health.exitCode === 0 ? parseJson(health.stdout) : null;
+      const healthy = Boolean(healthJson && healthJson.status === 'ok');
+      state.serviceRunning = stateStr === 'running' && healthy;
+      const statsJson = stats.exitCode === 0 ? parseJson(stats.stdout.trim()) : null;
+      service = {
+        id: active.id,
+        state: stateStr,
+        running: stateStr === 'running',
+        healthy,
+        cpu: statsJson ? statsJson.CPUPerc : null,
+        memUsage: statsJson ? statsJson.MemUsage : null,
+        memPerc: statsJson ? statsJson.MemPerc : null,
+        netIO: statsJson ? statsJson.NetIO : null,
+        blockIO: statsJson ? statsJson.BlockIO : null,
+        pids: statsJson ? statsJson.PIDs : null,
+        url: active.url,
+        container: active.container,
+        model: active.model || 'sense-voice',
+        modelName: (findModel(active.model) || MODELS[0]).name,
+        loadedModelType: healthJson ? healthJson.model_type || null : null,
+        loadedModel: healthJson ? healthJson.model || null : null,
+      };
+      const modelsBytes = parseInt((models.stdout || '').split(/\s+/)[0], 10);
+      const imageBytes = parseInt((image.stdout || '').trim(), 10);
+      const dfLines = (df.stdout || '').trim().split('\n');
+      const diskFreeBytes = parseInt(dfLines[dfLines.length - 1], 10);
+      storage = {
+        modelsBytes: Number.isFinite(modelsBytes) ? modelsBytes : null,
+        imageBytes: Number.isFinite(imageBytes) ? imageBytes : null,
+        diskFreeBytes: Number.isFinite(diskFreeBytes) ? diskFreeBytes : null,
+      };
+    } else {
+      state.serviceRunning = false;
+    }
+
+    const kbs = await readCustomKeybindings();
+    const shortcutInstalled = Array.isArray(kbs) ? kbs.includes(SHORTCUT_PATH) : false;
+    let shortcutBinding = cfg.shortcut ? cfg.shortcut.binding : DEFAULT_BINDING;
+    if (shortcutInstalled) {
+      const b = await runCommand(['gsettings', 'get', SHORTCUT_KEY_SCHEMA, 'binding']);
+      if (b.exitCode === 0) {
+        try {
+          shortcutBinding = GLib.Variant.parse(new GLib.VariantType('s'), b.stdout.trim(), null, null).deepUnpack();
+        } catch (e) {
+          /* 忽略 */
+        }
+      }
+    }
+
+    const services = cfg.services.map(s => {
+      const st = containerStates[s.container] || 'missing';
+      return {
+        id: s.id,
+        name: s.name,
+        port: s.port,
+        url: s.url,
+        container: s.container,
+        image: s.image,
+        builtin: Boolean(s.builtin),
+        active: s.id === cfg.active,
+        containerState: st,
+        running: st === 'running',
+        imageExists: imageSet.has(s.image),
+        dirExists: GLib.file_test(s.dir, GLib.FileTest.EXISTS),
+        installed: imageSet.has(s.image) || st === 'running',
+        model: s.model || 'sense-voice',
+      };
+    });
+
+    const models = MODELS.map(m => ({
+      id: m.id,
+      name: m.name,
+      type: m.type,
+      quantization: m.quantization || '',
+      desc: m.desc || '',
+      totalBytes: modelTotalBytes(m),
+      installed: modelInstalled(m),
+      selected: Boolean(active && (active.model || 'sense-voice') === m.id),
+      usedBy: cfg.services
+        .filter(s => (s.model || 'sense-voice') === m.id)
+        .map(s => s.name),
+      files: m.files.map(f => ({
+        path: f.path,
+        sizeBytes: f.sizeBytes || f.minBytes,
+        installed: modelFileInstalled(f),
+      })),
+    }));
+    const vad = {
+      installed: fileSize(GLib.build_filenamev([SHARED_MODELS_DIR, VAD_MODEL.path])) >= VAD_MODEL.minBytes,
+      sizeBytes: VAD_MODEL.sizeBytes,
+    };
+
+    const llmModel = currentLlmModel();
+    const llmSt = containerStates[LLM_CONTAINER] || 'missing';
+    const llmHealth = llmSt === 'running'
+      ? await runCommand(['curl', '-s', '--max-time', '2', LLM_HEALTH_URL])
+      : null;
+    const llmHealthJson = llmHealth && llmHealth.exitCode === 0 ? parseJson(llmHealth.stdout) : null;
+    const llmHealthy = Boolean(llmHealthJson && llmHealthJson.status === 'ok');
+    const llm = {
+      container: LLM_CONTAINER,
+      image: LLM_IMAGE,
+      url: LLM_URL,
+      port: LLM_PORT,
+      containerState: llmSt,
+      running: llmSt === 'running',
+      healthy: llmHealthy,
+      imageExists: imageSet.has(LLM_IMAGE),
+      installed: imageSet.has(LLM_IMAGE) || llmSt === 'running',
+      model: llmModel.id,
+      modelName: llmModel.name,
+      modelInstalled: llmModelInstalled(llmModel),
+      models: LLM_MODELS.map(m => ({
+        id: m.id,
+        name: m.name,
+        file: m.file,
+        desc: m.desc || '',
+        totalBytes: m.sizeBytes || m.minBytes || 0,
+        installed: llmModelInstalled(m),
+        selected: llmModel.id === m.id,
+      })),
+    };
+
+    sendToUI({
+      type: 'stats',
+      service,
+      storage,
+      services,
+      models,
+      vad,
+      llm,
+      vadSettings: cfg.vad,
+      ai: {
+        base_url: (state.ai && state.ai.base_url) || '',
+        model: (state.ai && state.ai.model) || '',
+        prompt: (state.ai && state.ai.prompt) || '',
+        has_key: Boolean(state.ai && state.ai.api_key),
+      },
+      shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
+      busy: [...state.busy],
+    });
+  } finally {
+    state.statsBusy = false;
+  }
+}
+
+/* ------------------------------ 服务启停 / 选择 / 添加 ------------------------------ */
+
+async function startService(id) {
+  const svc = findService(id || state.config.active);
+  if (!svc) return;
+  if (state.recording) cancelRecording();
+  sendToUI({ type: 'toast', text: `正在启动 ${svc.name}…` });
+  const compose = GLib.build_filenamev([svc.dir, 'docker-compose.yml']);
+  const r = await runCommand([DOCKER, 'compose', '-f', compose, 'up', '-d']);
+  if (r.exitCode === 0) sendToUI({ type: 'toast', text: `${svc.name} 已启动` });
+  else sendToUI({ type: 'toast', text: '启动失败：' + lastLine(r.stderr || r.stdout) });
+  await refreshStats();
+}
+
+async function stopService(id) {
+  const svc = findService(id || state.config.active);
+  if (!svc) return;
+  if (state.recording) cancelRecording();
+  sendToUI({ type: 'toast', text: `正在停止 ${svc.name}…` });
+  const r = await runCommand([DOCKER, 'stop', svc.container]);
+  if (r.exitCode === 0) sendToUI({ type: 'toast', text: `${svc.name} 已停止` });
+  else sendToUI({ type: 'toast', text: '停止失败：' + lastLine(r.stderr || r.stdout) });
+  await refreshStats();
+}
+
+function selectService(id) {
+  if (!findService(id)) return;
+  if (state.recording) cancelRecording();
+  state.config.active = id;
+  saveConfig();
+  refreshStats().catch(logErr);
+}
+
+function addService(payload) {
+  const cfg = state.config;
+  const cleanName = String(payload.name || '').trim();
+  const p = parseInt(payload.port, 10);
+  if (!cleanName) {
+    sendToUI({ type: 'toast', text: '请输入服务名称' });
+    return;
+  }
+  if (!Number.isInteger(p) || p < 1024 || p > 65535) {
+    sendToUI({ type: 'toast', text: '端口需为 1024-65535 的整数' });
+    return;
+  }
+  if (cfg.services.some(s => s.port === p)) {
+    sendToUI({ type: 'toast', text: `端口 ${p} 已被其他服务占用` });
+    return;
+  }
+  let id = slugify(cleanName);
+  if (!id || cfg.services.some(s => s.id === id)) id = 'svc-' + Date.now().toString(36);
+  while (cfg.services.some(s => s.id === id)) id += '-' + Math.floor(Math.random() * 100);
+  const svc = {
+    id,
+    name: cleanName,
+    dir: GLib.build_filenamev([APP_SERVICES_DIR, id]),
+    container: `asr-${id}`,
+    image: `asr-${id}:local`,
+    url: `http://127.0.0.1:${p}`,
+    port: p,
+    modelsDir: SHARED_MODELS_DIR,
+    model: (getActiveService() && getActiveService().model) || 'sense-voice',
+    builtin: false,
+  };
+  try {
+    ensureServiceFiles(svc);
+  } catch (e) {
+    sendToUI({ type: 'toast', text: '创建服务目录失败：' + (e.message || e) });
+    return;
+  }
+  cfg.services.push(svc);
+  cfg.active = id;
+  saveConfig();
+  sendToUI({ type: 'toast', text: `已添加服务「${cleanName}」，请点击「安装环境」` });
+  refreshStats().catch(logErr);
+}
+
+/* ------------------------------ 环境安装 / 卸载 ------------------------------ */
+
+/* ---------- 模型下载 / 删除 / 选择 ---------- */
+
+async function applyServiceRuntime(svc, log) {
+  if (state.recording) cancelRecording();
+  const compose = ensureServiceFiles(svc);
+  const onLine = line => {
+    const text = line.length > 300 ? line.slice(0, 300) + '…' : line;
+    writeLog(`[apply ${svc.id}] ${text}`);
+    sendToUI({ type: 'log', text: '  ' + text });
+  };
+  if (currentBuildHash(svc) !== templateHash()) {
+    log('服务代码已更新，构建镜像…');
+    const r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'build'], onLine);
+    if (r.exitCode !== 0) throw new Error('构建失败，请查看日志');
+    writeBuildHash(svc);
+  }
+  log('应用配置并重启服务…');
+  const r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'up', '-d', '--force-recreate'], onLine);
+  if (r.exitCode !== 0) throw new Error('启动失败，请查看日志');
+}
+
+async function applyVadSettings(payload) {
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  const num = (v, def) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : def;
+  };
+  const threshold = num(payload.threshold, 0.5);
+  const minSilence = num(payload.min_silence_duration, 0.4);
+  const minSpeech = num(payload.min_speech_duration, 0.25);
+  const maxSpeech = num(payload.max_speech_duration, 20);
+  if (threshold < 0.01 || threshold > 0.99) {
+    sendToUI({ type: 'toast', text: 'VAD 阈值需在 0.01 ~ 0.99 之间' });
+    return;
+  }
+  if (minSilence < 0.05 || minSilence > 5) {
+    sendToUI({ type: 'toast', text: '静音最短时长需在 0.05 ~ 5 秒之间' });
+    return;
+  }
+  if (minSpeech < 0.05 || minSpeech > 5) {
+    sendToUI({ type: 'toast', text: '语音最短时长需在 0.05 ~ 5 秒之间' });
+    return;
+  }
+  if (maxSpeech < 1 || maxSpeech > 60) {
+    sendToUI({ type: 'toast', text: '语音最长时长需在 1 ~ 60 秒之间' });
+    return;
+  }
+  state.config.vad = {
+    threshold,
+    min_silence_duration: minSilence,
+    min_speech_duration: minSpeech,
+    max_speech_duration: maxSpeech,
+    auto_gain: Boolean(payload.auto_gain),
+  };
+  saveConfig();
+  state.busy.add('vad');
+  sendBusy();
+  const log = msg => {
+    writeLog(`[vad] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  log(`保存 VAD 设置：threshold=${threshold}，min_silence=${minSilence}，min_speech=${minSpeech}，max_speech=${maxSpeech}，auto_gain=${state.config.vad.auto_gain}`);
+  try {
+    for (const svc of state.config.services) {
+      ensureServiceFiles(svc);
+      const st = await runCommand([DOCKER, 'inspect', '-f', '{{.State.Status}}', svc.container]);
+      const running = st.exitCode === 0 && st.stdout.trim() === 'running';
+      if (running) {
+        log(`重启 ${svc.name} 以应用设置…`);
+        await applyServiceRuntime(svc, log);
+      }
+    }
+    log('VAD 设置已应用');
+    sendToUI({ type: 'toast', text: 'VAD 设置已保存并应用' });
+  } catch (e) {
+    log('应用失败：' + (e.message || e));
+    sendToUI({ type: 'toast', text: '应用失败：' + (e.message || e) });
+  }
+  state.busy.delete('vad');
+  sendBusy();
+  await refreshStats();
+}
+
+/* ---------- AI 总结 ---------- */
+
+function saveAiSettings(payload) {
+  const baseUrl = String(payload.base_url || '').trim();
+  const model = String(payload.model || '').trim();
+  const prompt = String(payload.prompt || '').trim() || DEFAULT_AI_PROMPT;
+  const keyInput = String(payload.api_key || '').trim();
+  if (!baseUrl || !model) {
+    sendToUI({ type: 'toast', text: '请填写 API 地址和模型名' });
+    return;
+  }
+  const prev = state.ai || loadAiConfig();
+  const ai = {
+    base_url: baseUrl,
+    api_key: keyInput || prev.api_key || '',
+    model,
+    prompt,
+  };
+  state.ai = ai;
+  saveAiConfig(ai);
+  sendToUI({ type: 'toast', text: 'AI 设置已保存' });
+  refreshStats().catch(logErr);
+}
+
+async function aiSummarize(text) {
+  const content = String(text || '').trim();
+  if (!content) {
+    sendToUI({ type: 'toast', text: '文本框为空，没有可总结的内容' });
+    return;
+  }
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  const ai = state.ai || loadAiConfig();
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(ai.base_url || '');
+  if (!ai.api_key && !isLocal) {
+    sendToUI({ type: 'toast', text: '请先在「AI 总结」页填写 API Key 并保存' });
+    return;
+  }
+  if (!ai.base_url || !ai.model) {
+    sendToUI({ type: 'toast', text: '请先在「AI 总结」页配置 API 地址和模型' });
+    return;
+  }
+  state.busy.add('ai');
+  sendBusy();
+  try {
+    const base = ai.base_url.replace(/\/+$/, '');
+    const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+    const body = JSON.stringify({
+      model: ai.model,
+      messages: [
+        { role: 'system', content: ai.prompt || DEFAULT_AI_PROMPT },
+        { role: 'user', content },
+      ],
+      temperature: 0.3,
+      stream: false,
+    });
+    const tmp = GLib.get_tmp_dir();
+    const bodyPath = GLib.build_filenamev([tmp, `asr-ai-${Date.now()}.json`]);
+    const respPath = bodyPath.replace(/\.json$/, '.resp');
+    GLib.file_set_contents(bodyPath, body);
+    const r = await runCommand([
+      'curl', '-sS', '--max-time', '180',
+      '-o', respPath, '-w', '%{http_code}',
+      '-H', 'Content-Type: application/json',
+      '-H', `Authorization: Bearer ${ai.api_key}`,
+      '--data-binary', `@${bodyPath}`,
+      url,
+    ]);
+    let respText = '';
+    try {
+      const [ok, data] = GLib.file_get_contents(respPath);
+      if (ok && data) respText = new TextDecoder().decode(data);
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      Gio.File.new_for_path(bodyPath).delete(null);
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      Gio.File.new_for_path(respPath).delete(null);
+    } catch (e) {
+      /* ignore */
+    }
+    if (r.exitCode !== 0) throw new Error(lastLine(r.stderr) || 'curl 请求失败');
+    const httpCode = parseInt((r.stdout || '').trim(), 10);
+    let data = null;
+    try {
+      data = JSON.parse(respText);
+    } catch (e) {
+      data = null;
+    }
+    if (!data) throw new Error(`接口返回无法解析（HTTP ${httpCode}）：${respText.slice(0, 200)}`);
+    if (data.error) throw new Error(data.error.message || JSON.stringify(data.error).slice(0, 200));
+    if (Number.isFinite(httpCode) && (httpCode < 200 || httpCode >= 300)) throw new Error(`接口返回 HTTP ${httpCode}`);
+    const choice = data.choices && data.choices[0];
+    const summary = choice && choice.message && choice.message.content;
+    if (!summary || typeof summary !== 'string') throw new Error('接口返回中没有 choices[0].message.content');
+    const result = summary.trim();
+    await setClipboard(result);
+    sendToUI({ type: 'ai:result', text: result });
+    sendToUI({ type: 'ai:done', ok: true });
+    sendToUI({ type: 'toast', text: 'AI 总结完成，已复制到剪贴板' });
+  } catch (e) {
+    writeLog('[ai] ERROR ' + (e.message || e));
+    sendToUI({ type: 'ai:done', ok: false });
+    sendToUI({ type: 'toast', text: 'AI 总结失败：' + (e.message || e) });
+  }
+  state.busy.delete('ai');
+  sendBusy();
+}
+
+async function selectModel(modelId) {
+  const m = findModel(modelId);
+  if (!m) return;
+  const svc = getActiveService();
+  if (!svc) {
+    sendToUI({ type: 'toast', text: '请先添加或选择一个 ASR 服务' });
+    return;
+  }
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  if (!modelInstalled(m)) {
+    sendToUI({ type: 'toast', text: '该模型尚未下载，请先点「下载」' });
+    return;
+  }
+  if ((svc.model || 'sense-voice') === modelId && state.serviceRunning) {
+    sendToUI({ type: 'toast', text: '当前服务已在使用该模型' });
+    return;
+  }
+  state.busy.add('model:' + modelId);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[model ${modelId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  try {
+    svc.model = modelId;
+    saveConfig();
+    log(`切换 ${svc.name} 的模型为 ${m.name}`);
+    await applyServiceRuntime(svc, log);
+    log('模型切换完成');
+  } catch (e) {
+    log('切换失败：' + (e.message || e));
+  }
+  state.busy.delete('model:' + modelId);
+  sendBusy();
+  await refreshStats();
+}
+
+async function downloadModel(modelId) {
+  const m = findModel(modelId);
+  if (!m || state.busy.has('model:' + modelId)) return;
+  const vadOk = fileSize(GLib.build_filenamev([SHARED_MODELS_DIR, VAD_MODEL.path])) >= VAD_MODEL.minBytes;
+  if (modelInstalled(m) && vadOk) {
+    sendToUI({ type: 'toast', text: '模型已下载' });
+    return;
+  }
+  state.busy.add('model:' + modelId);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[model ${modelId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  log(`下载模型：${m.name}`);
+  const progress = info => sendToUI({ type: 'progress', id: modelId, ...info });
+  const ctrl = getDownloadCtrl(modelId);
+  try {
+    await ensureModelFiles(m, log, progress, ctrl);
+    log('模型下载完成');
+    sendToUI({ type: 'toast', text: `${m.name} 下载完成` });
+  } catch (e) {
+    if (ctrl.canceled) {
+      log('已取消下载');
+      sendToUI({ type: 'toast', text: '已取消下载' });
+    } else {
+      log('下载失败：' + (e.message || e));
+      sendToUI({ type: 'toast', text: '下载失败：' + (e.message || e) });
+    }
+  } finally {
+    cleanupDownloadCtrl(modelId);
+  }
+  state.busy.delete('model:' + modelId);
+  sendBusy();
+  await refreshStats();
+}
+
+async function deleteModel(modelId) {
+  const m = findModel(modelId);
+  if (!m || state.busy.has('model:' + modelId)) return;
+  const used = state.config.services.filter(s => (s.model || 'sense-voice') === modelId);
+  if (used.length) {
+    sendToUI({
+      type: 'toast',
+      text: `模型正被服务「${used.map(s => s.name).join('、')}」使用，请先切换模型`,
+    });
+    return;
+  }
+  state.busy.add('model:' + modelId);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[model ${modelId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  try {
+    const dir = GLib.build_filenamev([SHARED_MODELS_DIR, m.id]);
+    await runCommand(['rm', '-rf', dir]);
+    log(`已删除模型文件：${dir}`);
+    sendToUI({ type: 'toast', text: `${m.name} 已删除` });
+  } catch (e) {
+    log('删除失败：' + (e.message || e));
+  }
+  state.busy.delete('model:' + modelId);
+  sendBusy();
+  await refreshStats();
+}
+
+async function installEnvironment(svcId) {
+  const svc = findService(svcId);
+  if (!svc || state.busy.has('env:' + svcId)) return;
+  state.busy.add('env:' + svcId);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[install ${svcId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  log(`开始安装环境：${svc.name}`);
+  const m = findModel(svc.model) || MODELS[0];
+  const ctrl = getDownloadCtrl(m.id);
+  try {
+    if (state.recording && state.recordingService && state.recordingService.id === svcId) cancelRecording();
+    const compose = ensureServiceFiles(svc);
+    log(`服务目录：${svc.dir}`);
+    log(`当前模型：${m.name}`);
+    await ensureModelFiles(m, log, info => sendToUI({ type: 'progress', id: m.id, ...info }), ctrl);
+    log('构建镜像（首次可能需要几分钟）…');
+    const onLine = line => {
+      const text = line.length > 300 ? line.slice(0, 300) + '…' : line;
+      writeLog(`[install ${svcId}] ${text}`);
+      sendToUI({ type: 'log', text: '  ' + text });
+    };
+    let r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'build'], onLine);
+    if (r.exitCode !== 0) throw new Error('构建失败，请查看上方日志');
+    writeBuildHash(svc);
+    log('启动服务…');
+    r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'up', '-d', '--force-recreate'], onLine);
+    if (r.exitCode !== 0) throw new Error('启动失败，请查看上方日志');
+    log('环境安装完成');
+  } catch (e) {
+    log('安装失败：' + (e.message === 'cancelled' ? '已取消下载' : (e.message || e)));
+  } finally {
+    cleanupDownloadCtrl(m.id);
+  }
+  state.busy.delete('env:' + svcId);
+  sendBusy();
+  await refreshStats();
+}
+
+async function uninstallEnvironment(svcId) {
+  const svc = findService(svcId);
+  if (!svc || state.busy.has('env:' + svcId)) return;
+  state.busy.add('env:' + svcId);
+  sendBusy();
+  const log = msg => {
+    writeLog(`[uninstall ${svcId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  log(`开始卸载环境：${svc.name}`);
+  try {
+    if (state.recording && state.recordingService && state.recordingService.id === svcId) cancelRecording();
+    await runCommand([DOCKER, 'rm', '-f', svc.container]);
+    await runCommand([DOCKER, 'image', 'rm', '-f', svc.image]);
+    if (!svc.builtin) {
+      await runCommand(['rm', '-rf', svc.dir]);
+      state.config.services = state.config.services.filter(s => s.id !== svcId);
+      if (state.config.active === svcId) {
+        state.config.active = state.config.services[0] ? state.config.services[0].id : '';
+      }
+      saveConfig();
+      log('已删除容器、镜像与实例目录，并从服务列表移除（模型库保留，可在「ASR 模型」中管理）');
+    } else {
+      log('已移除容器和镜像（默认服务目录保留，可再次安装；模型库在「ASR 模型」中管理）');
+    }
+    log('环境已卸载');
+  } catch (e) {
+    log('卸载失败：' + (e.message || e));
+  }
+  state.busy.delete('env:' + svcId);
+  sendBusy();
+  await refreshStats();
+}
+
+/* ------------------------------ 全局快捷键（GNOME 自定义快捷键） ------------------------------ */
+
+function parseStringArray(text) {
+  try {
+    const v = GLib.Variant.parse(new GLib.VariantType('as'), String(text || '').trim(), null, null);
+    if (v) return v.deepUnpack();
+  } catch (e) {
+    logErr(e);
+  }
+  return [];
+}
+
+function toVariantStringArray(arr) {
+  return '[' + arr.map(p => `'${String(p).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`).join(', ') + ']';
+}
+
+async function readCustomKeybindings() {
+  const r = await runCommand(['gsettings', 'get', SHORTCUT_SCHEMA, 'custom-keybindings']);
+  if (r.exitCode !== 0) return null;
+  return parseStringArray(r.stdout);
+}
+
+async function installShortcut(binding) {
+  const b = String(binding || '').trim() || state.config.shortcut.binding || DEFAULT_BINDING;
+  const list = (await readCustomKeybindings()) || [];
+  if (!list.includes(SHORTCUT_PATH)) list.push(SHORTCUT_PATH);
+  let r = await runCommand(['gsettings', 'set', SHORTCUT_SCHEMA, 'custom-keybindings', toVariantStringArray(list)]);
+  if (r.exitCode !== 0) {
+    sendToUI({ type: 'toast', text: '写入快捷键列表失败：' + lastLine(r.stderr || r.stdout) });
+    return;
+  }
+  const entries = [
+    ['name', 'ASR 语音输入'],
+    ['command', OVERLAY_TOGGLE_SH],
+    ['binding', b],
+  ];
+  for (const [k, v] of entries) {
+    r = await runCommand(['gsettings', 'set', SHORTCUT_KEY_SCHEMA, k, `'${String(v).replace(/'/g, "\\'")}'`]);
+    if (r.exitCode !== 0) {
+      sendToUI({ type: 'toast', text: `设置快捷键 ${k} 失败：` + lastLine(r.stderr || r.stdout) });
+      return;
+    }
+  }
+  state.config.shortcut.binding = b;
+  saveConfig();
+  sendToUI({ type: 'toast', text: `快捷键已注册：${b}` });
+  await refreshStats();
+}
+
+async function uninstallShortcut() {
+  const list = (await readCustomKeybindings()) || [];
+  const next = list.filter(p => p !== SHORTCUT_PATH);
+  await runCommand(['gsettings', 'set', SHORTCUT_SCHEMA, 'custom-keybindings', toVariantStringArray(next)]);
+  await runCommand(['gsettings', 'reset', SHORTCUT_KEY_SCHEMA, 'name']);
+  await runCommand(['gsettings', 'reset', SHORTCUT_KEY_SCHEMA, 'command']);
+  await runCommand(['gsettings', 'reset', SHORTCUT_KEY_SCHEMA, 'binding']);
+  sendToUI({ type: 'toast', text: '全局快捷键已移除' });
+  await refreshStats();
+}
+
+/* ------------------------------ 录音与识别 ------------------------------ */
+
+function readPcm() {
+  if (!state.pcmPath || !GLib.file_test(state.pcmPath, GLib.FileTest.EXISTS)) return null;
+  const [ok, data] = GLib.file_get_contents(state.pcmPath);
+  if (!ok || !data) throw new Error('读取录音数据失败');
+  return data;
+}
+
+async function transcribeCurrent(token, { maxSeconds } = {}) {
+  const svc = state.recordingService || getActiveService();
+  if (!svc) throw new Error('没有可用的 ASR 服务');
+  const pcm = readPcm();
+  if (!pcm || pcm.length < 2) throw new Error('没有录到音频');
+  const seconds = pcm.length / (SAMPLE_RATE * 2);
+  if (maxSeconds && seconds > maxSeconds) return { tooLong: true, seconds };
+
+  GLib.file_set_contents(state.wavPath, buildWav(pcm));
+  const r = await runCommand([
+    'curl', '-s', '--max-time', '600',
+    '-F', `file=@${state.wavPath}`,
+    `${svc.url}/v1/audio/transcriptions`,
+  ]);
+  if (token !== state.session) return null;
+  const data = parseJson(r.stdout);
+  if (!data || typeof data.text !== 'string') {
+    throw new Error('ASR 返回无效：' + (r.stderr || r.stdout || '').trim().slice(0, 200));
+  }
+  return data;
+}
+
+async function sendPartial(token) {
+  if (!state.recording || state.partialBusy || token !== state.session) return;
+  state.partialBusy = true;
+  try {
+    const data = await transcribeCurrent(token, { maxSeconds: MAX_PARTIAL_SECONDS });
+    if (!data || token !== state.session || !state.recording) return;
+    if (data.tooLong) {
+      if (!state.partialPaused) {
+        state.partialPaused = true;
+        sendToUI({ type: 'partial', paused: true });
+      }
+      return;
+    }
+    state.partialPaused = false;
+    sendToUI({ type: 'partial', text: data.text || '', language: data.language || '' });
+  } catch (e) {
+    if (token === state.session && !state.errorNotified) {
+      state.errorNotified = true;
+      sendToUI({ type: 'toast', text: '实时识别失败：' + (e.message || e) });
+    }
+  } finally {
+    state.partialBusy = false;
+  }
+}
+
+function startRecording() {
+  if (state.recording) return;
+  const svc = getActiveService();
+  if (!svc) {
+    sendToUI({ type: 'toast', text: '还没有配置 ASR 服务' });
+    return;
+  }
+  if (!state.serviceRunning) {
+    sendToUI({ type: 'toast', text: '选中的 ASR 服务未启动，请先启动服务' });
+    return;
+  }
+  cleanupTempFiles();
+  state.session += 1;
+  const token = state.session;
+  const base = `asr-${Date.now()}-${token}`;
+  state.pcmPath = GLib.build_filenamev([GLib.get_tmp_dir(), `${base}.raw`]);
+  state.wavPath = GLib.build_filenamev([GLib.get_tmp_dir(), `${base}.wav`]);
+  state.partialPaused = false;
+  state.errorNotified = false;
+  state.partialBusy = false;
+  state.recordingService = svc;
+
+  let proc;
+  try {
+    proc = Gio.Subprocess.new(
+      [RECORDER, '--format', 's16', '--rate', String(SAMPLE_RATE), '--channels', '1', state.pcmPath],
+      Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE
+    );
+  } catch (e) {
+    sendToUI({ type: 'toast', text: '无法启动录音：' + (e.message || e) });
+    cleanupTempFiles();
+    return;
+  }
+  state.recorder = proc;
+  state.recording = true;
+  sendToUI({ type: 'state', recording: true, transcribing: false });
+  sendToUI({ type: 'partial', text: '', language: '' });
+
+  state.partialTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PARTIAL_INTERVAL_MS, () => {
+    if (!state.recording || token !== state.session) return GLib.SOURCE_REMOVE;
+    sendPartial(token).catch(logErr);
+    return GLib.SOURCE_CONTINUE;
+  });
+}
+
+async function stopRecording() {
+  if (!state.recording) return state.lastText || '';
+  const token = state.session;
+  state.recording = false;
+  state.transcribing = true;
+  if (state.partialTimer) {
+    GLib.source_remove(state.partialTimer);
+    state.partialTimer = 0;
+  }
+  const proc = state.recorder;
+  state.recorder = null;
+  sendToUI({ type: 'state', recording: false, transcribing: true });
+
+  if (proc) {
+    try {
+      proc.send_signal(2);
+    } catch (e) {
+      logErr(e);
+    }
+    await new Promise(resolve => {
+      proc.wait_async(null, (p, res) => {
+        try {
+          p.wait_finish(res);
+        } catch (e) {
+          logErr(e);
+        }
+        resolve();
+      });
+    });
+  }
+
+  try {
+    const data = await transcribeCurrent(token);
+    if (!data || token !== state.session) return '';
+    const text = data.text || '';
+    state.lastText = text;
+    if (text) await setClipboard(text);
+    state.transcribing = false;
+    sendToUI({
+      type: 'final',
+      text,
+      language: data.language || '',
+      duration: data.duration || 0,
+      copied: Boolean(text),
+    });
+    return text;
+  } catch (e) {
+    if (token === state.session) {
+      state.transcribing = false;
+      sendToUI({ type: 'final', text: '', error: e.message || String(e) });
+    }
+    return '';
+  } finally {
+    if (token === state.session) cleanupTempFiles();
+    state.recordingService = null;
+  }
+}
+
+function cancelRecording() {
+  if (!state.recording && !state.recorder) return;
+  state.session += 1;
+  state.recording = false;
+  state.transcribing = false;
+  if (state.partialTimer) {
+    GLib.source_remove(state.partialTimer);
+    state.partialTimer = 0;
+  }
+  const proc = state.recorder;
+  state.recorder = null;
+  if (proc) {
+    try {
+      proc.send_signal(2);
+    } catch (e) {
+      logErr(e);
+    }
+  }
+  cleanupTempFiles();
+  sendToUI({ type: 'state', recording: false, transcribing: false });
+}
+
+/* ------------------------------ Overlay 与文本注入 ------------------------------ */
+
+function ensureOverlay() {
+  if (state.overlay) return state.overlay;
+
+  const win = new Gtk.Window({
+    application: app,
+    title: 'ASR 语音输入',
+    default_width: 480,
+    default_height: 230,
+    decorated: false,
+    resizable: false,
+  });
+  win.set_modal(false);
+  win.focusable = false;
+  win.set_can_focus(false);
+  win.set_hide_on_close(true);
+
+  const webview = new WebKit.WebView();
+  webview.set_hexpand(true);
+  webview.set_vexpand(true);
+  const settings = webview.get_settings();
+  settings.enableDeveloperExtras = true;
+  settings.enableWriteConsoleMessagesToStdout = true;
+  registerBridge(webview);
+
+  win.set_child(webview);
+  win.connect('close-request', () => {
+    win.hide();
+    return true;
+  });
+
+  state.overlay = win;
+  state.overlayView = webview;
+  webview.load_uri(OVERLAY_URI);
+  return win;
+}
+
+function sendOverlayState() {
+  sendToView(state.overlayView, {
+    type: 'state',
+    recording: state.recording,
+    transcribing: state.transcribing,
+    serviceRunning: state.serviceRunning,
+    text: state.lastText || '',
+  });
+}
+
+function showOverlay() {
+  writeLog('showOverlay');
+  const win = ensureOverlay();
+  win.present();
+  sendOverlayState();
+  if (!state.recording && !state.transcribing && state.serviceRunning) startRecording();
+}
+
+function hideOverlay() {
+  if (state.overlay) {
+    state.overlay.hide();
+    writeLog('hideOverlay');
+  }
+}
+
+async function injectText(text) {
+  writeLog(`injectText len=${text.length} disableInject=${DISABLE_INJECT}`);
+  await setClipboard(text);
+  if (DISABLE_INJECT) {
+    notify('ASR 语音助手', '已复制到剪贴板（注入已禁用）');
+    return;
+  }
+  // 给窗口管理器一点时间把焦点还给之前的窗口
+  await sleep(180);
+  const r = await runCommand(['ydotool', 'key', '29:1', '47:1', '47:0', '29:0']);
+  writeLog(`ydotool exit=${r.exitCode}`);
+  if (r.exitCode === 0) notify('ASR 语音助手', '已注入文本');
+  else notify('ASR 语音助手', '已复制到剪贴板，请按 Ctrl+V 粘贴');
+}
+
+async function closeOverlayAndInject() {
+  if (state.overlayClosing) return;
+  writeLog('closeOverlayAndInject');
+  state.overlayClosing = true;
+  try {
+    let text = '';
+    if (state.recording) {
+      text = await stopRecording();
+    } else {
+      text = state.lastText || '';
+    }
+    hideOverlay();
+    if (text) await injectText(text);
+  } finally {
+    state.overlayClosing = false;
+  }
+}
+
+async function toggleOverlay() {
+  writeLog(`toggleOverlay visible=${Boolean(state.overlay && state.overlay.visible)}`);
+  if (state.overlay && state.overlay.visible) {
+    await closeOverlayAndInject();
+  } else {
+    showOverlay();
+  }
+}
+
+function setupControl() {
+  const xml = `<node>
+    <interface name="local.asrapp.Asr.Control">
+      <method name="ToggleOverlay"/>
+      <method name="ShowOverlay"/>
+      <method name="HideOverlay"/>
+    </interface>
+  </node>`;
+  const control = Gio.DBusExportedObject.wrapJSObject(xml, {
+    ToggleOverlay() {
+      toggleOverlay().catch(logErr);
+    },
+    ShowOverlay() {
+      showOverlay();
+    },
+    HideOverlay() {
+      hideOverlay();
+    },
+  });
+  try {
+    const bus = Gio.bus_get_sync(Gio.BusType.SESSION, null);
+    control.export(bus, '/local/asrapp/Asr/Control');
+    state.controlExport = control;
+  } catch (e) {
+    logErr(e);
+  }
+}
+
+/* ------------------------------ 消息分发 ------------------------------ */
+
+function registerBridge(webview) {
+  state.views.add(webview);
+  const ucm = webview.get_user_content_manager();
+  ucm.register_script_message_handler('native', null);
+  ucm.connect('script-message-received::native', (manager, value) => {
+    handleMessage(value.to_string(), webview);
+  });
+  webview.connect('load-changed', (view, event) => {
+    if (event !== WebKit.LoadEvent.FINISHED || view !== state.webview) return;
+    if (state.statsTimer) GLib.source_remove(state.statsTimer);
+    state.statsTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STATS_INTERVAL_MS, () => {
+      refreshStats().catch(logErr);
+      return GLib.SOURCE_CONTINUE;
+    });
+    refreshStats().catch(logErr);
+    const autotest = GLib.getenv('ASR_AUTOTEST');
+    if (autotest) {
+      GLib.timeout_add(GLib.PRIORITY_DEFAULT, 800, () => {
+        webview.evaluate_javascript(autotest, -1, null, null, null, null);
+        return GLib.SOURCE_REMOVE;
+      });
+    }
+  });
+}
+
+function handleMessage(raw, view) {
+  let msg;
+  try {
+    msg = JSON.parse(raw);
+  } catch (e) {
+    logErr(e);
+    return;
+  }
+  switch (msg.type) {
+    case 'ready':
+      state.readyViews.add(view);
+      if (view === state.webview) {
+        state.uiReady = true;
+        refreshStats().catch(logErr);
+      } else {
+        sendToView(view, { type: 'shortcut', binding: state.config.shortcut.binding });
+        sendOverlayState();
+      }
+      break;
+    case 'refresh':
+      refreshStats().catch(logErr);
+      break;
+    case 'start-service':
+      startService(msg.id).catch(logErr);
+      break;
+    case 'stop-service':
+      stopService(msg.id).catch(logErr);
+      break;
+    case 'select-service':
+      selectService(msg.id);
+      break;
+    case 'add-service':
+      addService(msg);
+      break;
+    case 'install-env':
+      installEnvironment(msg.id).catch(logErr);
+      break;
+    case 'uninstall-env':
+      uninstallEnvironment(msg.id).catch(logErr);
+      break;
+    case 'model:download':
+      downloadModel(msg.id).catch(logErr);
+      break;
+    case 'model:delete':
+      deleteModel(msg.id).catch(logErr);
+      break;
+    case 'model:select':
+      selectModel(msg.id).catch(logErr);
+      break;
+    case 'model:pause':
+      pauseModelDownload(msg.id);
+      break;
+    case 'model:cancel':
+      cancelModelDownload(msg.id);
+      break;
+    case 'vad:apply':
+      applyVadSettings(msg).catch(logErr);
+      break;
+    case 'ai:save':
+      saveAiSettings(msg);
+      break;
+    case 'ai:summarize':
+      aiSummarize(msg.text).catch(logErr);
+      break;
+    case 'llm:install-env':
+      llmInstallEnv().catch(logErr);
+      break;
+    case 'llm:uninstall-env':
+      llmUninstallEnv().catch(logErr);
+      break;
+    case 'llm:start':
+      llmStart().catch(logErr);
+      break;
+    case 'llm:stop':
+      llmStop().catch(logErr);
+      break;
+    case 'llm:select':
+      llmSelectModel(msg.id).catch(logErr);
+      break;
+    case 'llm:download':
+      llmDownloadModel(msg.id).catch(logErr);
+      break;
+    case 'llm:delete':
+      llmDeleteModel(msg.id).catch(logErr);
+      break;
+    case 'llm:pause':
+      pauseModelDownload(msg.id);
+      break;
+    case 'llm:cancel':
+      cancelModelDownload(msg.id);
+      break;
+    case 'llm:use-for-ai':
+      llmApplyToAi();
+      break;
+    case 'install-shortcut':
+      installShortcut(msg.binding).catch(logErr);
+      break;
+    case 'uninstall-shortcut':
+      uninstallShortcut().catch(logErr);
+      break;
+    case 'start-record':
+      startRecording();
+      break;
+    case 'stop-record':
+      stopRecording().catch(logErr);
+      break;
+    case 'copy':
+      setClipboard(String(msg.text ?? '')).catch(logErr);
+      sendToUI({ type: 'toast', text: '已复制到剪贴板' });
+      break;
+    case 'overlay-close':
+      closeOverlayAndInject().catch(logErr);
+      break;
+    default:
+      break;
+  }
+}
+
+/* ------------------------------ 应用入口 ------------------------------ */
+
+const app = new Adw.Application({ application_id: 'local.asrapp.Asr' });
+
+app.connect('activate', () => {
+  writeLog(`activate (existing=${Boolean(state.window)})`);
+  if (!state.config) {
+    state.config = loadConfig();
+    migrateLegacyModels(state.config);
+  }
+  if (!state.ai) state.ai = loadAiConfig();
+  if (!state.controlExport) setupControl();
+
+  if (state.window) {
+    state.window.present();
+    if (START_OVERLAY) {
+      GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+        showOverlay();
+        return GLib.SOURCE_REMOVE;
+      });
+    }
+    return;
+  }
+
+  const win = new Adw.ApplicationWindow({
+    application: app,
+    title: 'ASR 语音助手',
+    default_width: 1140,
+    default_height: 820,
+  });
+  state.window = win;
+
+  const webview = new WebKit.WebView();
+  state.webview = webview;
+  webview.set_hexpand(true);
+  webview.set_vexpand(true);
+  const settings = webview.get_settings();
+  settings.enableDeveloperExtras = true;
+  settings.enableWriteConsoleMessagesToStdout = true;
+  registerBridge(webview);
+
+  win.connect('close-request', () => {
+    cancelRecording();
+    if (state.statsTimer) {
+      GLib.source_remove(state.statsTimer);
+      state.statsTimer = 0;
+    }
+    hideOverlay();
+    app.quit();
+    return false;
+  });
+
+  // 标题栏：Adw.ApplicationWindow 默认没有标题栏，需要自己加 HeaderBar
+  const header = new Adw.HeaderBar();
+  header.set_title_widget(new Adw.WindowTitle({
+    title: 'ASR 语音助手',
+    subtitle: 'SenseVoice · 本地语音识别',
+  }));
+
+  const toolbar = new Adw.ToolbarView();
+  toolbar.add_top_bar(header);
+  toolbar.set_content(webview);
+
+  win.set_content(toolbar);
+  if (!START_OVERLAY) win.present();
+  webview.load_uri(UI_URI);
+
+  if (START_OVERLAY) {
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
+      showOverlay();
+      return GLib.SOURCE_REMOVE;
+    });
+  }
+});
+
+app.connect('shutdown', () => {
+  cancelRecording();
+  if (state.statsTimer) {
+    GLib.source_remove(state.statsTimer);
+    state.statsTimer = 0;
+  }
+  if (state.controlExport) {
+    try {
+      state.controlExport.unexport();
+    } catch (e) {
+      /* ignore */
+    }
+    state.controlExport = null;
+  }
+});
+
+writeLog(`start ${ARGV.join(' ')}`);
+app.run(ARGV);

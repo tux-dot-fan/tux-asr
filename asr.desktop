@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ASR 语音助手
+Comment=本地 sherpa-onnx 语音识别：服务管理 + 录音转写
+Exec=/home/dean/Code/research/asr/launch.sh
+Path=/home/dean/Code/research/asr
+Icon=/home/dean/Code/research/asr/asr.svg
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true

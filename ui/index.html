@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASR 语音助手</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
+            <path d="M12 18v4"></path>
+            <path d="M8 22h8"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="side-title">ASR 语音助手</div>
+          <div class="side-sub">本地语音识别</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-panel="services" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"></rect><rect x="3" y="14" width="18" height="6" rx="2"></rect><circle cx="7" cy="7" r="0.5" fill="currentColor"></circle><circle cx="7" cy="17" r="0.5" fill="currentColor"></circle></svg>
+          <span>容器管理</span>
+        </button>
+        <button class="nav-item" data-panel="models" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><path d="M3.3 7 12 12l8.7-5"></path><path d="M12 22V12"></path></svg>
+          <span>ASR 模型</span>
+        </button>
+        <button class="nav-item" data-panel="input" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><path d="M12 18v4"></path><path d="M8 22h8"></path></svg>
+          <span>语音输入</span>
+        </button>
+        <button class="nav-item" data-panel="ai" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10.7l-5.2 3.7L16.3 21 12 17.3 7.7 21l1.5-6.6L4 10.7l6.1-1.9z"></path></svg>
+          <span>AI 总结</span>
+        </button>
+        <button class="nav-item" data-panel="llm" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"></path></svg>
+          <span>本地 LLM</span>
+        </button>
+        <button class="nav-item" data-panel="shortcut" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h12"></path></svg>
+          <span>快捷键 / Overlay</span>
+        </button>
+        <button class="nav-item" data-panel="log" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M8 13h8M8 17h8M8 9h2"></path></svg>
+          <span>日志</span>
+        </button>
+      </nav>
+
+      <div class="side-foot">
+        <div class="status-pill" id="service-pill">
+          <span class="dot"></span>
+          <span id="service-pill-text">检查中…</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="content">
+      <!-- 服务管理 -->
+      <section class="panel" id="panel-services">
+        <div class="panel-head">
+          <div>
+            <h2>容器管理</h2>
+            <p class="panel-sub">添加/选择 ASR 容器，启停并查看资源占用</p>
+          </div>
+          <button id="btn-refresh" class="btn ghost" title="立即刷新状态">刷新</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>容器列表</h3>
+          </div>
+          <div id="service-list" class="service-list"></div>
+          <div class="add-service">
+            <input id="new-service-name" type="text" placeholder="新服务名称（如 work）" spellcheck="false">
+            <input id="new-service-port" type="number" placeholder="端口" value="8101" min="1024" max="65535">
+            <button id="btn-add-service" class="btn primary">添加</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>当前服务</h3>
+            <div class="btn-row wrap">
+              <button id="btn-start" class="btn primary">启动</button>
+              <button id="btn-stop" class="btn danger">停止</button>
+              <button id="btn-install" class="btn ghost" title="下载模型、构建镜像并启动">安装环境</button>
+              <button id="btn-uninstall" class="btn danger" title="停止并删除容器、镜像（及添加的服务目录）">卸载环境</button>
+            </div>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><span class="stat-label">状态</span><span class="stat-value" id="stat-state">—</span></div>
+            <div class="stat"><span class="stat-label">CPU</span><span class="stat-value" id="stat-cpu">—</span></div>
+            <div class="stat"><span class="stat-label">内存</span><span class="stat-value" id="stat-mem">—</span></div>
+            <div class="stat"><span class="stat-label">模型存储</span><span class="stat-value" id="stat-models">—</span></div>
+            <div class="stat"><span class="stat-label">镜像占用</span><span class="stat-value" id="stat-image">—</span></div>
+            <div class="stat"><span class="stat-label">磁盘剩余</span><span class="stat-value" id="stat-disk">—</span></div>
+          </div>
+          <p class="hint" id="service-hint">—</p>
+        </div>
+      </section>
+
+      <!-- ASR 模型 -->
+      <section class="panel" id="panel-models" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>ASR 模型</h2>
+            <p class="panel-sub" id="models-hint">勾选要使用的模型（作用于当前服务），点击模型可展开详情</p>
+          </div>
+        </div>
+        <div id="model-list" class="model-list"></div>
+        <p class="hint" id="vad-hint">共享组件：Silero VAD</p>
+
+        <div class="card" id="vad-card">
+          <div class="card-head">
+            <h3>VAD 参数</h3>
+            <span class="hint" style="margin:0">保存后应用到所有容器，运行中的容器会自动重启</span>
+          </div>
+          <div class="vad-grid">
+            <label class="field">
+              <span>阈值（0.01~0.99）</span>
+              <input id="vad-threshold" type="number" step="0.01" min="0.01" max="0.99" value="0.5">
+            </label>
+            <label class="field">
+              <span>最短静音（秒）</span>
+              <input id="vad-min-silence" type="number" step="0.05" min="0.05" max="5" value="0.4">
+            </label>
+            <label class="field">
+              <span>最短语音（秒）</span>
+              <input id="vad-min-speech" type="number" step="0.05" min="0.05" max="5" value="0.25">
+            </label>
+            <label class="field">
+              <span>最长语音段（秒）</span>
+              <input id="vad-max-speech" type="number" step="1" min="1" max="60" value="20">
+            </label>
+          </div>
+          <label class="checkbox-field">
+            <input id="vad-auto-gain" type="checkbox">
+            <span>自动增益（小声时自动放大音量，最大 8 倍）</span>
+          </label>
+          <div class="btn-row" style="margin-top:10px">
+            <button id="btn-vad-apply" class="btn primary">保存并应用</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 语音输入 -->
+      <section class="panel" id="panel-input" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>语音输入</h2>
+            <p class="panel-sub">录音并实时识别，停止后自动复制文本，可编辑后再复制</p>
+          </div>
+          <div class="timer" id="timer">00:00</div>
+        </div>
+        <div class="card">
+          <div class="record-row">
+            <button id="btn-record" class="record-btn" disabled title="开始 / 停止录音">
+              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+                <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
+                <path d="M12 18v4"></path>
+                <path d="M8 22h8"></path>
+              </svg>
+              <span id="record-label">开始录音</span>
+            </button>
+            <div class="record-info">
+              <div id="record-status">点击按钮开始录音，识别结果会实时显示在下方</div>
+              <div class="small" id="record-sub">停止录音后自动复制到剪贴板</div>
+            </div>
+          </div>
+          <div class="editor-wrap">
+            <textarea id="text" spellcheck="false" placeholder="识别结果会显示在这里，停止录音后可直接编辑…"></textarea>
+            <div class="editor-actions">
+              <span class="small" id="char-count">0 字</span>
+              <div class="btn-row">
+                <button id="btn-clear" class="btn ghost">清空</button>
+                <button id="btn-ai-summarize" class="btn ghost">AI 总结</button>
+                <button id="btn-copy" class="btn primary">复制文本</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI 总结 -->
+      <section class="panel" id="panel-ai" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>AI 总结</h2>
+            <p class="panel-sub">配置大语言模型接口与总结提示词；在「语音输入」页点击「AI 总结」按钮使用</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>模型接口（OpenAI 兼容）</h3>
+          </div>
+          <div class="vad-grid">
+            <label class="field">
+              <span>API 地址</span>
+              <input id="ai-base-url" type="text" placeholder="https://api.deepseek.com/v1" spellcheck="false">
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <input id="ai-model" type="text" placeholder="deepseek-chat" spellcheck="false">
+            </label>
+            <label class="field">
+              <span>API Key</span>
+              <input id="ai-api-key" type="password" placeholder="sk-..." spellcheck="false" autocomplete="off">
+            </label>
+          </div>
+          <p class="hint" id="ai-status">未配置</p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>总结提示词</h3>
+            <span class="hint" style="margin:0">作为 system 消息发送，用户内容为文本框里的文本</span>
+          </div>
+          <textarea id="ai-prompt" class="ai-prompt" spellcheck="false" placeholder="例如：请用简洁的中文总结下面内容，保留关键信息，只输出总结结果。"></textarea>
+          <div class="btn-row" style="margin-top:10px">
+            <button id="btn-ai-save" class="btn primary">保存设置</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 本地 LLM -->
+      <section class="panel" id="panel-llm" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>本地 LLM</h2>
+            <p class="panel-sub">用 llama.cpp 容器在本机运行 Qwen3 GGUF 模型，提供 OpenAI 兼容接口，可一键设为 AI 总结后端</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>运行环境</h3>
+            <div class="btn-row wrap">
+              <button id="btn-llm-start" class="btn primary">启动</button>
+              <button id="btn-llm-stop" class="btn danger">停止</button>
+              <button id="btn-llm-install" class="btn ghost" title="下载模型、拉取 llama.cpp 镜像并启动容器">安装环境</button>
+              <button id="btn-llm-uninstall" class="btn danger" title="停止并删除容器、镜像和已下载的 GGUF 模型">卸载环境</button>
+            </div>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><span class="stat-label">状态</span><span class="stat-value" id="llm-state">—</span></div>
+            <div class="stat"><span class="stat-label">当前模型</span><span class="stat-value" id="llm-current-model">—</span></div>
+            <div class="stat"><span class="stat-label">接口地址</span><span class="stat-value" id="llm-url">—</span></div>
+          </div>
+          <div class="btn-row" style="margin-top:12px">
+            <button id="btn-llm-use-ai" class="btn ghost">设为 AI 总结接口</button>
+          </div>
+          <p class="hint" id="llm-hint">—</p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>GGUF 模型</h3>
+            <span class="hint" style="margin:0">下载后可勾选使用；模型存放在 ~/.local/share/asr-app/llm/</span>
+          </div>
+          <div id="llm-model-list" class="model-list"></div>
+        </div>
+      </section>
+
+      <!-- 快捷键 / Overlay -->
+      <section class="panel" id="panel-shortcut" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>全局快捷键 · Overlay 输入</h2>
+            <p class="panel-sub">按快捷键弹出浮窗录音与识别，再按一次关闭并把文本注入之前的输入框</p>
+          </div>
+        </div>
+        <div class="card">
+          <p class="hint">
+            注册一个系统快捷键（GNOME 自定义快捷键）：按下时显示浮窗（录音按钮和识别结果，不抢键盘焦点），
+            再按一次隐藏浮窗并把文本注入到之前的输入框（写入剪贴板后自动 Ctrl+V）。
+          </p>
+          <div class="shortcut-row">
+            <input id="shortcut-binding" type="text" value="&lt;Super&gt;&lt;Alt&gt;a" spellcheck="false">
+            <button id="btn-shortcut-install" class="btn primary">注册快捷键</button>
+            <button id="btn-shortcut-remove" class="btn ghost">移除</button>
+          </div>
+          <p class="hint" id="shortcut-status">未注册</p>
+        </div>
+      </section>
+
+      <!-- 日志 -->
+      <section class="panel" id="panel-log" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>日志</h2>
+            <p class="panel-sub">模型下载、环境安装/卸载、模型切换等操作的输出</p>
+          </div>
+        </div>
+        <pre id="env-log" class="log-view"></pre>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>ASR 语音输入</title>
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <div class="ov-card">
+    <div class="ov-head">
+      <div class="ov-brand">
+        <span class="ov-dot" id="ov-dot"></span>
+        <span class="ov-title">ASR 语音输入</span>
+      </div>
+      <button id="ov-close" class="ov-x" title="关闭并注入文本">✕</button>
+    </div>
+
+    <div class="ov-row">
+      <button id="ov-record" class="ov-record" disabled title="开始 / 停止录音">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+          <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
+          <path d="M12 18v4"></path>
+          <path d="M8 22h8"></path>
+        </svg>
+        <span id="ov-record-label">开始录音</span>
+      </button>
+      <div class="ov-status" id="ov-status">正在加载…</div>
+    </div>
+
+    <textarea id="ov-text" readonly spellcheck="false" placeholder="识别结果…"></textarea>
+    <div class="ov-hint" id="ov-hint">再按一次快捷键：关闭并注入文本</div>
+  </div>
+  <script src="overlay.js"></script>
+</body>
+</html>
