@@ -1,0 +1,50 @@
+{
+  "apiVersion": 1,
+  "id": "zipformer-en",
+  "kind": "asr-model",
+  "version": "1.0.0",
+  "type": "transducer",
+  "quantization": "int8",
+  "hotwords": false,
+  "capabilities": [
+    "en"
+  ],
+  "name": {
+    "zh": "Zipformer en",
+    "en": "Zipformer en"
+  },
+  "desc": {
+    "zh": "英文 Zipformer transducer（int8 约 70MB）：英文语音输入专用；不支持热词与标点。",
+    "en": "English Zipformer transducer (int8, ~70MB): for English dictation; no hotwords or punctuation."
+  },
+  "files": [
+    {
+      "path": "zipformer-en/encoder.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
+      "sizeBytes": 68778564,
+      "minBytes": 62914560,
+      "sha256": "52a48f46c17b19a36fe3927c4d59479bb16eeb2493313ed82c4bf775c2cb8bc8"
+    },
+    {
+      "path": "zipformer-en/decoder.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/decoder-epoch-99-avg-1.onnx",
+      "sizeBytes": 2092621,
+      "minBytes": 1500000,
+      "sha256": "8740937f38aeb155e7ccc0623fe4053d10b9db36a0d4f264e79d7a6debe2246a"
+    },
+    {
+      "path": "zipformer-en/joiner.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
+      "sizeBytes": 259335,
+      "minBytes": 150000,
+      "sha256": "48de5d6467a2ab1e72cb5c4d828330be06524d877bc458118b6a4198ca031357"
+    },
+    {
+      "path": "zipformer-en/tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/tokens.txt",
+      "sizeBytes": 5048,
+      "minBytes": 1024,
+      "sha256": "49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb"
+    }
+  ]
+}

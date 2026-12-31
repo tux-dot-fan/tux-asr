@@ -1,0 +1,27 @@
+{
+  "apiVersion": 1,
+  "id": "qwen3-4b",
+  "kind": "llm-model",
+  "version": "1.0.0",
+  "capabilities": [
+    "local-llm",
+    "qwen3"
+  ],
+  "name": {
+    "zh": "Qwen3-4B（Q4_K_M）",
+    "en": "Qwen3-4B (Q4_K_M)"
+  },
+  "desc": {
+    "zh": "约 2.3GB，效果明显好于 1.7B；CPU 较慢，建议 8GB 以上内存。",
+    "en": "~2.3GB, clearly better than 1.7B; slower on CPU, 8GB+ RAM recommended."
+  },
+  "files": [
+    {
+      "path": "Qwen3-4B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+      "sizeBytes": 2497281312,
+      "minBytes": 2411724800,
+      "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+    }
+  ]
+}

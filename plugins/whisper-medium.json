@@ -1,0 +1,44 @@
+{
+  "apiVersion": 1,
+  "id": "whisper-medium",
+  "kind": "asr-model",
+  "version": "1.0.0",
+  "type": "whisper",
+  "quantization": "int8",
+  "hotwords": false,
+  "capabilities": [
+    "multilingual",
+    "large"
+  ],
+  "name": {
+    "zh": "Whisper medium",
+    "en": "Whisper medium"
+  },
+  "desc": {
+    "zh": "多语种 Whisper medium（int8，共约 900MB）：精度更高，但体积大、CPU 上明显更慢；默认中文解码。",
+    "en": "Multilingual Whisper medium (int8, ~900MB total): better accuracy but large and noticeably slower on CPU; Chinese decoding by default."
+  },
+  "files": [
+    {
+      "path": "whisper-medium/medium-encoder.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-encoder.int8.onnx",
+      "sizeBytes": 374196283,
+      "minBytes": 314572800,
+      "sha256": "1c54582b4d829de0089f6cb63bbbdb3bf7555398bacaf855fbecf1a84dfd193e"
+    },
+    {
+      "path": "whisper-medium/medium-decoder.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-decoder.int8.onnx",
+      "sizeBytes": 571059257,
+      "minBytes": 471859200,
+      "sha256": "595d00a338a365a7bfa0ca7f296cabc639583bef770ab6130df90f49a6412747"
+    },
+    {
+      "path": "whisper-medium/medium-tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-tokens.txt",
+      "sizeBytes": 816730,
+      "minBytes": 102400,
+      "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+    }
+  ]
+}

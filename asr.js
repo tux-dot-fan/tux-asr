@@ -217,6 +217,8 @@ function loadBuiltinModels() {
   }
   for (const entry of idx.plugins) {
     if (!entry || !entry.manifest) continue;
+    // 只把 bundled: true 的条目当内置模型；bundled: false 的是在线目录里按需安装的插件
+    if (entry.bundled === false) continue;
     const manifest = readJsonFile(GLib.build_filenamev([BUILTIN_PLUGIN_DIR, String(entry.manifest)]));
     const model = pluginModelFromManifest(manifest, 'builtin', BUILTIN_PLUGIN_DIR);
     if (!model) {

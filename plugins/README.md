@@ -5,7 +5,12 @@
 - `index.json` —— 插件目录（应用按 `https://raw.githubusercontent.com/tux-dot-fan/tux-asr/main/plugins/index.json` 拉取，失败回退 `cdn.jsdelivr.net`；也内置一份在安装包里当离线快照）。
 - `<id>.json` —— 单个插件清单（模型文件 URL、大小、sha256、类型、是否能热词等）。
 
-内置模型（`sense-voice` / `paraformer-zh` / `paraformer-zh-small` / `whisper-small` / `zipformer-zh`）就是由 `scripts/gen-plugins.py` 生成的这几份清单；安装包里带一份，所以断网也能直接用。用户可以只装自己要的模型；第三方模型只需在 `index.json` 里加一条，应用里就会出现「安装 / 更新 / 卸载」。
+目录条目用 `"bundled": true/false` 区分两类：
+
+- `bundled: true`（内置）：随安装包一起提供，应用启动即可用，不出现在「模型插件」弹窗里；当前是 5 个 ASR 模型 + 2 个本地 LLM（qwen3-0.6b / 1.7b）。
+- `bundled: false`（目录插件）：只列在在线目录里，用户在弹窗里点「安装」时才下载清单和文件。当前目录里有 whisper-tiny / whisper-base / whisper-medium / zipformer-en（ASR）和 qwen3-4b / qwen3-8b（本地 LLM）。它们的清单也放在 `plugins/` 下，靠 `manifestSha256` 校验。
+
+内置模型（`sense-voice` / `paraformer-zh` / `paraformer-zh-small` / `whisper-small` / `zipformer-zh`）和目录插件（`whisper-tiny` / `whisper-base` / `whisper-medium` / `zipformer-en` / `qwen3-4b` / `qwen3-8b`）都由 `scripts/gen-plugins.py` 生成。安装包里带一份内置清单，所以断网也能直接用；目录插件只在用户点「安装」时下载。第三方模型只需在 `index.json` 里加一条（`bundled: false`），应用弹窗里就会出现「安装 / 更新 / 卸载」。
 
 ## 接口版本（`apiVersion`）
 
@@ -22,6 +27,7 @@
     {
       "id": "zipformer-zh",
       "kind": "asr-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Zipformer zh",

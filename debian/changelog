@@ -1,3 +1,22 @@
+tux-asr (0.8.0-1) unstable; urgency=medium
+
+  * Model plugin catalog + dedicated plugins dialog:
+    - plugins/index.json entries now carry "bundled": true/false; the bundled
+      loader only picks bundled entries, so catalog entries show up as
+      installable plugins
+    - catalog plugins added (bundled: false): whisper-tiny / whisper-base /
+      whisper-medium, zipformer-en (English transducer), qwen3-4b / qwen3-8b
+      GGUF for the local LLM; manifests generated with real sizes and sha256
+    - browsing and downloading moved into a modal dialog ("模型插件"): compact
+      card on the ASR engine / AI correction pages with one status line and a
+      "Browse plugins" button; dialog has ASR models / Local LLM tabs, status,
+      entry details, check-for-updates, install / update / uninstall; closes on
+      backdrop click / Esc; tab counts and i18n (zh/en)
+    - README (en/zh) + plugins/README document bundled flag and catalog; new
+      08-plugins screenshots; 01-engine / 03-ai recaptured; version 0.8.0
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 14:10:00 +0800
+
 tux-asr (0.7.0-1) unstable; urgency=medium
 
   * Local LLM (GGUF) models are plugins now (kind: llm-model, plugin API v1):

@@ -62,6 +62,10 @@
 |---|---|
 | ![Dependency guide](docs/screenshots/en/07-deps.png) | ![中文依赖引导](docs/screenshots/07-deps.png) |
 
+| Model plugins dialog (browse & install) | Chinese UI (same dialog) |
+|---|---|
+| ![Model plugins dialog](docs/screenshots/en/08-plugins.png) | ![模型插件弹窗](docs/screenshots/08-plugins.png) |
+
 > Screenshots are UI mock-ups with sample data; real servers, models and numbers depend on your machine.
 
 **History** — every transcript is stored locally and can be copied or injected again:
@@ -100,7 +104,8 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 #### Models (model plugins)
 - Models are **plugins**, not hardcoded: every model is a JSON manifest under [`plugins/`](plugins/README.md) (`plugins/index.json` is the index, `apiVersion: 1`); the app bundles a copy as the offline snapshot and also fetches the same index from GitHub (`raw.githubusercontent.com`, jsDelivr fallback)
 - Each manifest lists type (`sense_voice` / `paraformer` / `whisper` / `transducer`), capabilities (`hotwords`, `punctuation`, …), per-file URL + `sizeBytes` + `minBytes` + `sha256`; downloads verify size and sha256, and re-download when it does not match
-- The **Plugins / model sources** card at the bottom of the ASR engine page shows the online index entries (version, size, capabilities, API version); you can check for updates, **install / update / uninstall** plugins, and incompatible entries (`apiVersion != 1`) are shown greyed with "Needs a newer app"
+- The online catalog adds optional plugins on top of the bundled ones (`"bundled": false` in `plugins/index.json`): **Whisper tiny / base / medium**, an English **Zipformer en** transducer, and **Qwen3-4B / Qwen3-8B** GGUF for the local LLM. They are only downloaded when you install them; their manifests also live in `plugins/` and are verified with `manifestSha256`
+- Browsing and downloading happen in a dedicated **Model plugins dialog**: the ASR engine page (and the AI correction page for LLM models) only shows a compact card with one status line and a **Browse plugins** button; the dialog has **ASR models / Local LLM** tabs, entry details (version, size, capabilities, API version), a check-for-updates button, and **install / update / uninstall** actions; incompatible entries (`apiVersion != 1`) are greyed with "Needs a newer app"
 - Installed plugins are registered from `~/.local/share/asr-app/plugins/<id>/plugin.json` and appear in the model list with a **Plugin** badge; model files still go into the shared library below
 - An optional `plugin.js` (declared in the manifest with URL + sha256, or dropped into the plugin directory) is dynamically imported with GJS `await import(fileUrl)` after checking its `apiVersion`; it may export `env(ctx)` (extra container env), `onInstall(ctx)` and `onUninstall(ctx)`. It runs inside the app without sandboxing — only install sources you trust (schema and hook API: [`plugins/README.md`](plugins/README.md))
 - Bundled model library at `~/.local/share/asr-app/models/`, one subdirectory per model; shared `silero_vad.onnx`
@@ -175,7 +180,7 @@ asr/
 ├── launch.sh            # launcher wrapper (logs environment and output)
 ├── install.sh           # install / uninstall the desktop entry (resolves the real path at install time)
 ├── overlay-toggle.sh    # command invoked by the global shortcut: D-Bus toggle, launch app if not running
-├── plugins/             # model plugins: index.json + <id>.json manifests (+ README for schema / hooks)
+├── plugins/             # model plugins: index.json + <id>.json manifests (bundled + catalog) + README (schema / hooks)
 ├── template/            # ASR runtime template
 │   ├── app.py           # FastAPI + sherpa-onnx server (sense_voice / paraformer / whisper)
 │   └── Dockerfile
@@ -210,16 +215,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.7.0-1_all.deb
+sudo apt install ./tux-asr_0.8.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.7.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.8.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.7.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.8.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.7.0.tar.gz && cd tux-asr-0.7.0 && ./launch.sh
+tar -xzf tux-asr-0.8.0.tar.gz && cd tux-asr-0.8.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -234,7 +239,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~158 KB package is an advantage
 
-The `.deb` is **158 KB** (`tux-asr_0.7.0-1_all.deb`), the `.rpm` 169 KB, the Arch package 158 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **158 KB** (`tux-asr_0.8.0-1_all.deb`), the `.rpm` 169 KB, the Arch package 158 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -242,7 +247,7 @@ The `.deb` is **158 KB** (`tux-asr_0.7.0-1_all.deb`), the `.rpm` 169 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.7.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.8.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.

@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Generate plugins/index.json + plugins/<id>.json for the bundled ASR models.
+"""Generate plugins/index.json + plugins/<id>.json manifests.
 
 Run from the repo root:  python3 scripts/gen-plugins.py
 
+Two groups of entries:
+
+* bundled models (MODELS / LLM_MODELS): shipped inside the package as the
+  offline snapshot, listed in the bundled index with "bundled": true;
+* catalog models (CATALOG_ASR / CATALOG_LLM): optional plugins that are only
+  installed on demand from the online index ("bundled": false); their manifests
+  live in this repo (plugins/<id>.json) and are served from GitHub.
+
 For every model file the real upstream size and sha256 are fetched (Hugging Face
-API via hf-mirror for LFS files; small non-LFS files such as tokens.txt are
+via hf-mirror for LFS files; small non-LFS files such as tokens.txt are
 downloaded and hashed locally; GitHub release assets use the API digest).  The
 generated manifests embed `sha256` so the app verifies downloads.
 
@@ -164,6 +172,7 @@ MODELS = [
         ],
     },
 ]
+
 LLM_MODELS = [
     {
         "id": "qwen3-0.6b",
@@ -187,6 +196,158 @@ LLM_MODELS = [
         "desc": {
             "zh": "约 1.03GB，效果更好一些，CPU 速度比 0.6B 慢。",
             "en": "~1.03GB, a bit better quality, slower than 0.6B on CPU.",
+        },
+    },
+]
+
+# Optional catalog plugins (bundled: false) — browsed and installed from the modal.
+CATALOG_ASR = [
+    {
+        "id": "whisper-tiny",
+        "name": "Whisper tiny",
+        "type": "whisper",
+        "quantization": "int8",
+        "hotwords": False,
+        "capabilities": ["multilingual", "lightweight"],
+        "desc": {
+            "zh": "多语种 Whisper tiny（int8，共约 98MB）：体积最小、启动最快，精度一般；默认中文解码。",
+            "en": "Multilingual Whisper tiny (int8, ~98MB total): smallest and fastest to start, modest accuracy; Chinese decoding by default.",
+        },
+        "files": [
+            {
+                "path": "whisper-tiny/tiny-encoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-encoder.int8.onnx",
+                "minBytes": 10 * 1024 * 1024,
+            },
+            {
+                "path": "whisper-tiny/tiny-decoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-decoder.int8.onnx",
+                "minBytes": 70 * 1024 * 1024,
+            },
+            {
+                "path": "whisper-tiny/tiny-tokens.txt",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-tokens.txt",
+                "minBytes": 100 * 1024,
+            },
+        ],
+    },
+    {
+        "id": "whisper-base",
+        "name": "Whisper base",
+        "type": "whisper",
+        "quantization": "int8",
+        "hotwords": False,
+        "capabilities": ["multilingual"],
+        "desc": {
+            "zh": "多语种 Whisper base（int8，共约 153MB）：比 tiny 准一些、比 small 省内存；默认中文解码。",
+            "en": "Multilingual Whisper base (int8, ~153MB total): more accurate than tiny and lighter than small; Chinese decoding by default.",
+        },
+        "files": [
+            {
+                "path": "whisper-base/base-encoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-encoder.int8.onnx",
+                "minBytes": 20 * 1024 * 1024,
+            },
+            {
+                "path": "whisper-base/base-decoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-decoder.int8.onnx",
+                "minBytes": 100 * 1024 * 1024,
+            },
+            {
+                "path": "whisper-base/base-tokens.txt",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-tokens.txt",
+                "minBytes": 100 * 1024,
+            },
+        ],
+    },
+    {
+        "id": "whisper-medium",
+        "name": "Whisper medium",
+        "type": "whisper",
+        "quantization": "int8",
+        "hotwords": False,
+        "capabilities": ["multilingual", "large"],
+        "desc": {
+            "zh": "多语种 Whisper medium（int8，共约 900MB）：精度更高，但体积大、CPU 上明显更慢；默认中文解码。",
+            "en": "Multilingual Whisper medium (int8, ~900MB total): better accuracy but large and noticeably slower on CPU; Chinese decoding by default.",
+        },
+        "files": [
+            {
+                "path": "whisper-medium/medium-encoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-encoder.int8.onnx",
+                "minBytes": 300 * 1024 * 1024,
+            },
+            {
+                "path": "whisper-medium/medium-decoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-decoder.int8.onnx",
+                "minBytes": 450 * 1024 * 1024,
+            },
+            {
+                "path": "whisper-medium/medium-tokens.txt",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-tokens.txt",
+                "minBytes": 100 * 1024,
+            },
+        ],
+    },
+    {
+        "id": "zipformer-en",
+        "name": "Zipformer en",
+        "type": "transducer",
+        "quantization": "int8",
+        "hotwords": False,
+        "capabilities": ["en"],
+        "desc": {
+            "zh": "英文 Zipformer transducer（int8 约 70MB）：英文语音输入专用；不支持热词与标点。",
+            "en": "English Zipformer transducer (int8, ~70MB): for English dictation; no hotwords or punctuation.",
+        },
+        "files": [
+            {
+                "path": "zipformer-en/encoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
+                "minBytes": 60 * 1024 * 1024,
+            },
+            {
+                "path": "zipformer-en/decoder.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/decoder-epoch-99-avg-1.onnx",
+                "minBytes": 1500000,
+            },
+            {
+                "path": "zipformer-en/joiner.int8.onnx",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
+                "minBytes": 150000,
+            },
+            {
+                "path": "zipformer-en/tokens.txt",
+                "url": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/resolve/main/tokens.txt",
+                "minBytes": 1024,
+            },
+        ],
+    },
+]
+
+CATALOG_LLM = [
+    {
+        "id": "qwen3-4b",
+        "name": {"zh": "Qwen3-4B（Q4_K_M）", "en": "Qwen3-4B (Q4_K_M)"},
+        "file": "Qwen3-4B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        "minBytes": 2300 * 1024 * 1024,
+        "capabilities": ["local-llm", "qwen3"],
+        "desc": {
+            "zh": "约 2.3GB，效果明显好于 1.7B；CPU 较慢，建议 8GB 以上内存。",
+            "en": "~2.3GB, clearly better than 1.7B; slower on CPU, 8GB+ RAM recommended.",
+        },
+    },
+    {
+        "id": "qwen3-8b",
+        "name": {"zh": "Qwen3-8B（Q4_K_M）", "en": "Qwen3-8B (Q4_K_M)"},
+        "file": "Qwen3-8B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
+        "minBytes": 4500 * 1024 * 1024,
+        "capabilities": ["local-llm", "qwen3"],
+        "desc": {
+            "zh": "约 4.7GB，质量最好；CPU 很慢，建议 16GB 以上内存。",
+            "en": "~4.7GB, best quality; very slow on CPU, 16GB+ RAM recommended.",
         },
     },
 ]
@@ -298,107 +459,120 @@ def resolve_file(url: str) -> tuple[int, str]:
     raise SystemExit(f"unsupported url: {url}")
 
 
-def main() -> None:
-    os.makedirs(PLUGIN_DIR, exist_ok=True)
-    index_entries = []
-    for spec in MODELS:
-        files = []
-        for f in spec["files"]:
-            size, sha = resolve_file(f["url"])
-            if size < f["minBytes"]:
-                raise SystemExit(f"{f['path']}: real size {size} < minBytes {f['minBytes']}")
-            files.append(
-                {
-                    "path": f["path"],
-                    "url": f["url"],
-                    "sizeBytes": size,
-                    "minBytes": f["minBytes"],
-                    "sha256": sha,
-                }
-            )
-        manifest = {
-            "apiVersion": 1,
+def emit_asr(spec: dict, bundled: bool, index_entries: list[dict]) -> None:
+    files = []
+    for f in spec["files"]:
+        size, sha = resolve_file(f["url"])
+        if size < f["minBytes"]:
+            raise SystemExit(f"{f['path']}: real size {size} < minBytes {f['minBytes']}")
+        files.append(
+            {
+                "path": f["path"],
+                "url": f["url"],
+                "sizeBytes": size,
+                "minBytes": f["minBytes"],
+                "sha256": sha,
+            }
+        )
+    manifest = {
+        "apiVersion": 1,
+        "id": spec["id"],
+        "kind": "asr-model",
+        "version": "1.0.0",
+        "type": spec["type"],
+        "quantization": spec["quantization"],
+        "hotwords": spec["hotwords"],
+        "capabilities": spec["capabilities"],
+        "name": {"zh": spec["name"], "en": spec["name"]},
+        "desc": spec["desc"],
+        "files": files,
+    }
+    raw = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    with open(os.path.join(PLUGIN_DIR, spec["id"] + ".json"), "wb") as fh:
+        fh.write(raw)
+    total = sum(f["sizeBytes"] for f in files)
+    index_entries.append(
+        {
             "id": spec["id"],
             "kind": "asr-model",
-            "version": "1.0.0",
-            "type": spec["type"],
-            "quantization": spec["quantization"],
-            "hotwords": spec["hotwords"],
-            "capabilities": spec["capabilities"],
-            "name": {"zh": spec["name"], "en": spec["name"]},
-            "desc": spec["desc"],
-            "files": files,
-        }
-        raw = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        manifest_path = os.path.join(PLUGIN_DIR, spec["id"] + ".json")
-        with open(manifest_path, "wb") as fh:
-            fh.write(raw)
-        index_entries.append(
-            {
-                "id": spec["id"],
-                "kind": "asr-model",
-                "apiVersion": 1,
-                "version": manifest["version"],
-                "name": spec["name"],
-                "description": spec["desc"],
-                "sizeBytes": sum(f["sizeBytes"] for f in files),
-                "capabilities": spec["capabilities"],
-                "manifest": spec["id"] + ".json",
-                "manifestSha256": sha256_bytes(raw),
-            }
-        )
-        print(f"{spec['id']}: {len(files)} files, {sum(f['sizeBytes'] for f in files)} bytes")
-
-    for spec in LLM_MODELS:
-        size, sha = resolve_file(spec["url"])
-        if size < spec["minBytes"]:
-            raise SystemExit(f"{spec['id']}: real size {size} < minBytes {spec['minBytes']}")
-        manifest = {
+            "bundled": bundled,
             "apiVersion": 1,
+            "version": manifest["version"],
+            "name": spec["name"],
+            "description": spec["desc"],
+            "sizeBytes": total,
+            "capabilities": spec["capabilities"],
+            "manifest": spec["id"] + ".json",
+            "manifestSha256": sha256_bytes(raw),
+        }
+    )
+    print(f"{spec['id']}: {len(files)} files, {total} bytes, bundled={bundled}")
+
+
+def emit_llm(spec: dict, bundled: bool, index_entries: list[dict]) -> None:
+    size, sha = resolve_file(spec["url"])
+    if size < spec["minBytes"]:
+        raise SystemExit(f"{spec['id']}: real size {size} < minBytes {spec['minBytes']}")
+    manifest = {
+        "apiVersion": 1,
+        "id": spec["id"],
+        "kind": "llm-model",
+        "version": "1.0.0",
+        "capabilities": spec["capabilities"],
+        "name": spec["name"],
+        "desc": spec["desc"],
+        "files": [
+            {
+                "path": spec["file"],
+                "url": spec["url"],
+                "sizeBytes": size,
+                "minBytes": spec["minBytes"],
+                "sha256": sha,
+            }
+        ],
+    }
+    raw = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    with open(os.path.join(PLUGIN_DIR, spec["id"] + ".json"), "wb") as fh:
+        fh.write(raw)
+    index_entries.append(
+        {
             "id": spec["id"],
             "kind": "llm-model",
-            "version": "1.0.0",
+            "bundled": bundled,
+            "apiVersion": 1,
+            "version": manifest["version"],
+            "name": spec["name"]["zh"],
+            "description": spec["desc"],
+            "sizeBytes": size,
             "capabilities": spec["capabilities"],
-            "name": spec["name"],
-            "desc": spec["desc"],
-            "files": [
-                {
-                    "path": spec["file"],
-                    "url": spec["url"],
-                    "sizeBytes": size,
-                    "minBytes": spec["minBytes"],
-                    "sha256": sha,
-                }
-            ],
+            "manifest": spec["id"] + ".json",
+            "manifestSha256": sha256_bytes(raw),
         }
-        raw = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        with open(os.path.join(PLUGIN_DIR, spec["id"] + ".json"), "wb") as fh:
-            fh.write(raw)
-        index_entries.append(
-            {
-                "id": spec["id"],
-                "kind": "llm-model",
-                "apiVersion": 1,
-                "version": manifest["version"],
-                "name": spec["name"]["zh"],
-                "description": spec["desc"],
-                "sizeBytes": size,
-                "capabilities": spec["capabilities"],
-                "manifest": spec["id"] + ".json",
-                "manifestSha256": sha256_bytes(raw),
-            }
-        )
-        print(f"{spec['id']}: 1 file, {size} bytes")
+    )
+    print(f"{spec['id']}: 1 file, {size} bytes, bundled={bundled}")
+
+
+def main() -> None:
+    os.makedirs(PLUGIN_DIR, exist_ok=True)
+    index_entries: list[dict] = []
+    for spec in MODELS:
+        emit_asr(spec, True, index_entries)
+    for spec in LLM_MODELS:
+        emit_llm(spec, True, index_entries)
+    for spec in CATALOG_ASR:
+        emit_asr(spec, False, index_entries)
+    for spec in CATALOG_LLM:
+        emit_llm(spec, False, index_entries)
 
     index = {
         "apiVersion": 1,
-        "updated": "2026-12-30",
+        "updated": "2026-12-31",
         "plugins": index_entries,
     }
     with open(os.path.join(PLUGIN_DIR, "index.json"), "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
-    print("wrote plugins/index.json")
+    print(f"wrote plugins/index.json ({len(index_entries)} entries)")
 
 
 if __name__ == "__main__":

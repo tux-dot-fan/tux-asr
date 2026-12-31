@@ -287,6 +287,13 @@ const I18N_STRINGS = {
     "插件清单里没有这个插件": "No such plugin in the index",
     "只能卸载已安装的插件": "Only installed plugins can be uninstalled",
     "该模型是当前选择的本地 LLM，请先切换再卸载": "This is the selected local LLM — switch to another model before uninstalling",
+    "模型插件": "Model plugins",
+    "浏览插件": "Browse plugins",
+    "ASR 模型": "ASR models",
+    "本地 LLM": "Local LLM",
+    "关闭": "Close",
+    "{n} 个可用插件，已安装 {m} 个": "{n} available plugins, {m} installed",
+    "清单获取失败：{err}；显示缓存 / 已安装插件": "Could not fetch the index: {err}; showing cached / installed plugins",
   },
 };
 

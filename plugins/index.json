@@ -1,10 +1,11 @@
 {
   "apiVersion": 1,
-  "updated": "2026-12-30",
+  "updated": "2026-12-31",
   "plugins": [
     {
       "id": "sense-voice",
       "kind": "asr-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "SenseVoiceSmall",
@@ -24,6 +25,7 @@
     {
       "id": "paraformer-zh",
       "kind": "asr-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Paraformer-zh",
@@ -41,6 +43,7 @@
     {
       "id": "paraformer-zh-small",
       "kind": "asr-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Paraformer-zh-small",
@@ -59,6 +62,7 @@
     {
       "id": "whisper-small",
       "kind": "asr-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Whisper small",
@@ -76,6 +80,7 @@
     {
       "id": "zipformer-zh",
       "kind": "asr-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Zipformer zh",
@@ -94,6 +99,7 @@
     {
       "id": "qwen3-0.6b",
       "kind": "llm-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Qwen3-0.6B（Q4_K_M）",
@@ -112,6 +118,7 @@
     {
       "id": "qwen3-1.7b",
       "kind": "llm-model",
+      "bundled": true,
       "apiVersion": 1,
       "version": "1.0.0",
       "name": "Qwen3-1.7B（Q4_K_M）",
@@ -126,6 +133,118 @@
       ],
       "manifest": "qwen3-1.7b.json",
       "manifestSha256": "b64cc398eab0cf3d73737001e29f0ce1f1b85083f69f56ad82aacef738c86b1e"
+    },
+    {
+      "id": "whisper-tiny",
+      "kind": "asr-model",
+      "bundled": false,
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Whisper tiny",
+      "description": {
+        "zh": "多语种 Whisper tiny（int8，共约 98MB）：体积最小、启动最快，精度一般；默认中文解码。",
+        "en": "Multilingual Whisper tiny (int8, ~98MB total): smallest and fastest to start, modest accuracy; Chinese decoding by default."
+      },
+      "sizeBytes": 103609903,
+      "capabilities": [
+        "multilingual",
+        "lightweight"
+      ],
+      "manifest": "whisper-tiny.json",
+      "manifestSha256": "725c8ea292c531a32ab14f27ade7ca4e77eea9c63bcd54d7e0ac409546ce2627"
+    },
+    {
+      "id": "whisper-base",
+      "kind": "asr-model",
+      "bundled": false,
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Whisper base",
+      "description": {
+        "zh": "多语种 Whisper base（int8，共约 153MB）：比 tiny 准一些、比 small 省内存；默认中文解码。",
+        "en": "Multilingual Whisper base (int8, ~153MB total): more accurate than tiny and lighter than small; Chinese decoding by default."
+      },
+      "sizeBytes": 160609290,
+      "capabilities": [
+        "multilingual"
+      ],
+      "manifest": "whisper-base.json",
+      "manifestSha256": "42600b5bf89455bfbd144883d2bdfd271898df3e97c666e45a746b8e0c809be1"
+    },
+    {
+      "id": "whisper-medium",
+      "kind": "asr-model",
+      "bundled": false,
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Whisper medium",
+      "description": {
+        "zh": "多语种 Whisper medium（int8，共约 900MB）：精度更高，但体积大、CPU 上明显更慢；默认中文解码。",
+        "en": "Multilingual Whisper medium (int8, ~900MB total): better accuracy but large and noticeably slower on CPU; Chinese decoding by default."
+      },
+      "sizeBytes": 946072270,
+      "capabilities": [
+        "multilingual",
+        "large"
+      ],
+      "manifest": "whisper-medium.json",
+      "manifestSha256": "88cafdfdeaabe9006ccc3ce953f3a8f5227a6510fe173a4605c3a790aeec0246"
+    },
+    {
+      "id": "zipformer-en",
+      "kind": "asr-model",
+      "bundled": false,
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Zipformer en",
+      "description": {
+        "zh": "英文 Zipformer transducer（int8 约 70MB）：英文语音输入专用；不支持热词与标点。",
+        "en": "English Zipformer transducer (int8, ~70MB): for English dictation; no hotwords or punctuation."
+      },
+      "sizeBytes": 71135568,
+      "capabilities": [
+        "en"
+      ],
+      "manifest": "zipformer-en.json",
+      "manifestSha256": "05cd181dca761dc2aca6f2dc958ae41714287d3ad6047efb8cfea4543e7bfbd6"
+    },
+    {
+      "id": "qwen3-4b",
+      "kind": "llm-model",
+      "bundled": false,
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Qwen3-4B（Q4_K_M）",
+      "description": {
+        "zh": "约 2.3GB，效果明显好于 1.7B；CPU 较慢，建议 8GB 以上内存。",
+        "en": "~2.3GB, clearly better than 1.7B; slower on CPU, 8GB+ RAM recommended."
+      },
+      "sizeBytes": 2497281312,
+      "capabilities": [
+        "local-llm",
+        "qwen3"
+      ],
+      "manifest": "qwen3-4b.json",
+      "manifestSha256": "27463105d16652e422a20efffb4de955101f98d5ef6110885bbd00ed9e96a3d8"
+    },
+    {
+      "id": "qwen3-8b",
+      "kind": "llm-model",
+      "bundled": false,
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Qwen3-8B（Q4_K_M）",
+      "description": {
+        "zh": "约 4.7GB，质量最好；CPU 很慢，建议 16GB 以上内存。",
+        "en": "~4.7GB, best quality; very slow on CPU, 16GB+ RAM recommended."
+      },
+      "sizeBytes": 5027784512,
+      "capabilities": [
+        "local-llm",
+        "qwen3"
+      ],
+      "manifest": "qwen3-8b.json",
+      "manifestSha256": "8f872df4405302a6c9d8ec3e0e9a15cb496c7fa1f375b2eef86d3785f56672d1"
     }
   ]
 }

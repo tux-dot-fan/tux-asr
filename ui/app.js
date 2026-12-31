@@ -35,14 +35,17 @@ const els = {
   btnDepYdotoolFix: $('btn-dep-ydotool-fix'),
   btnDepYdotoolCopy: $('btn-dep-ydotool-copy'),
   depYdotoolNote: $('dep-ydotool-note'),
-  pluginList: $('plugin-list'),
   pluginStatus: $('plugin-status'),
-  pluginHint: $('plugin-hint'),
-  btnPluginsRefresh: $('btn-plugins-refresh'),
-  llmPluginList: $('llm-plugin-list'),
   llmPluginStatus: $('llm-plugin-status'),
-  llmPluginHint: $('llm-plugin-hint'),
-  btnLlmPluginsRefresh: $('btn-llm-plugins-refresh'),
+  btnOpenPlugins: $('btn-open-plugins'),
+  btnOpenLlmPlugins: $('btn-open-llm-plugins'),
+  pluginModal: $('plugin-modal'),
+  pluginModalList: $('plugin-modal-list'),
+  pluginModalStatus: $('plugin-modal-status'),
+  pluginModalHint: $('plugin-modal-hint'),
+  btnModalRefresh: $('btn-modal-refresh'),
+  btnModalClose: $('btn-modal-close'),
+  modalTabs: Array.from(document.querySelectorAll('.modal-tab')),
   modelList: $('model-list'),
   modelsHint: $('models-hint'),
   vadHint: $('vad-hint'),
@@ -500,38 +503,77 @@ function renderModels() {
 
 /* ---------- 插件 / 模型源 ---------- */
 
-function renderPluginGroup(plugins, entries, group, g) {
-  if (!g || !g.list) return;
+function pluginGroupStatus(plugins, entries) {
+  if (!plugins) return '—';
+  const installed = entries.filter((e) => e.installed).length;
+  if (plugins.fetching && !plugins.ok) return t('正在获取插件清单…');
+  if (plugins.ok) {
+    if (!entries.length) return t('清单里暂无可用插件');
+    return t('{n} 个可用插件，已安装 {m} 个', { n: entries.length, m: installed });
+  }
+  if (plugins.error) return t('清单获取失败：{err}；显示缓存 / 已安装插件', { err: plugins.error });
+  return '—';
+}
+
+function renderPlugins(plugins) {
+  if (!plugins) return;
+  ui.plugins = plugins;
+  const all = plugins.entries || [];
+  const asr = all.filter((e) => e.kind !== 'llm-model');
+  const llm = all.filter((e) => e.kind === 'llm-model');
+  const s1 = pluginGroupStatus(plugins, asr);
+  const s2 = pluginGroupStatus(plugins, llm);
+  if (els.pluginStatus && els.pluginStatus.textContent !== s1) els.pluginStatus.textContent = s1;
+  if (els.llmPluginStatus && els.llmPluginStatus.textContent !== s2) els.llmPluginStatus.textContent = s2;
+  if (els.pluginModal && !els.pluginModal.hidden) renderPluginModal(false);
+}
+
+function currentModalEntries() {
+  const all = (ui.plugins && ui.plugins.entries) || [];
+  return all.filter((e) => (ui.pluginModalKind === 'llm-model' ? e.kind === 'llm-model' : e.kind !== 'llm-model'));
+}
+
+function renderPluginModal(force) {
+  if (!els.pluginModal || !els.pluginModalList) return;
+  const plugins = ui.plugins;
+  if (!plugins) {
+    if (els.pluginModalStatus) els.pluginModalStatus.textContent = t('正在获取插件清单…');
+    els.pluginModalList.textContent = '';
+    return;
+  }
+  const entries = currentModalEntries();
   const sig = JSON.stringify([
-    plugins.ok, plugins.fetching, plugins.error, plugins.indexUrl,
+    i18nLang(), ui.pluginModalKind, plugins.ok, plugins.fetching, plugins.error, plugins.indexUrl,
     entries.map((e) => [e.id, e.kind, e.version, e.installed, e.installedVersion, e.updatable, e.compatible, e.busy]),
-  ]);
-  if (ui[group + 'Sig'] === sig) return;
-  ui[group + 'Sig'] = sig;
+  ]) + '|' + JSON.stringify([...ui.busy].sort());
+  if (!force && ui.pluginModalSig === sig) return;
+  ui.pluginModalSig = sig;
 
-  if (g.btn) {
-    g.btn.disabled = Boolean(plugins.fetching);
-    g.btn.textContent = plugins.fetching ? t('检查中…') : t('检查更新');
+  const all = plugins.entries || [];
+  const counts = {
+    'asr-model': all.filter((e) => e.kind !== 'llm-model').length,
+    'llm-model': all.filter((e) => e.kind === 'llm-model').length,
+  };
+  for (const tab of els.modalTabs) {
+    const k = tab.dataset.kind;
+    tab.classList.toggle('active', k === ui.pluginModalKind);
+    tab.textContent = `${t(k === 'llm-model' ? '本地 LLM' : 'ASR 模型')} (${counts[k] || 0})`;
+    tab.setAttribute('aria-selected', k === ui.pluginModalKind ? 'true' : 'false');
   }
-  if (g.hint) {
-    g.hint.textContent = t('清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。', {
-      url: plugins.indexUrl || '—',
-    });
-  }
+  els.btnModalRefresh.disabled = Boolean(plugins.fetching);
+  els.btnModalRefresh.textContent = plugins.fetching ? t('检查中…') : t('检查更新');
+  els.pluginModalStatus.textContent = pluginGroupStatus(plugins, entries);
+  els.pluginModalHint.textContent = t('清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。', {
+    url: plugins.indexUrl || '—',
+  });
 
-  const parts = [];
-  if (plugins.fetching && !plugins.ok) parts.push(t('正在获取插件清单…'));
-  else if (plugins.ok) parts.push(t('清单已获取（{n} 个可用插件）', { n: entries.length }));
-  else if (plugins.error) parts.push(t('清单获取失败：{err}；下面显示的是缓存 / 已安装插件', { err: plugins.error }));
-  if (g.status) g.status.textContent = parts.join(' ') || '—';
-
-  g.list.textContent = '';
+  els.pluginModalList.textContent = '';
   if (!entries.length) {
     const empty = document.createElement('p');
     empty.className = 'hint';
-    empty.style.margin = '0';
+    empty.style.margin = '8px 0';
     empty.textContent = t('清单里暂无可用插件');
-    g.list.appendChild(empty);
+    els.pluginModalList.appendChild(empty);
     return;
   }
 
@@ -614,20 +656,23 @@ function renderPluginGroup(plugins, entries, group, g) {
       actions.appendChild(note);
     }
     if (actions.childNodes.length) item.appendChild(actions);
-    g.list.appendChild(item);
+    els.pluginModalList.appendChild(item);
   }
 }
 
-function renderPlugins(plugins) {
-  if (!plugins || !els.pluginList) return;
-  ui.plugins = plugins;
-  const all = plugins.entries || [];
-  renderPluginGroup(plugins, all.filter((e) => e.kind !== 'llm-model'), 'plugins', {
-    list: els.pluginList, status: els.pluginStatus, hint: els.pluginHint, btn: els.btnPluginsRefresh,
-  });
-  renderPluginGroup(plugins, all.filter((e) => e.kind === 'llm-model'), 'llmPlugins', {
-    list: els.llmPluginList, status: els.llmPluginStatus, hint: els.llmPluginHint, btn: els.btnLlmPluginsRefresh,
-  });
+function openPluginModal(kind) {
+  if (!els.pluginModal) return;
+  ui.pluginModalKind = kind === 'llm-model' ? 'llm-model' : 'asr-model';
+  els.pluginModal.hidden = false;
+  ui.pluginModalSig = '';
+  renderPluginModal(true);
+  if (els.btnModalClose) els.btnModalClose.focus();
+}
+
+function closePluginModal() {
+  if (!els.pluginModal) return;
+  els.pluginModal.hidden = true;
+  ui.pluginModalSig = '';
 }
 
 /* ---------- 本地 LLM ---------- */
@@ -1342,9 +1387,29 @@ els.btnVadApply.addEventListener('click', () => {
   });
 });
 
-els.btnPluginsRefresh.addEventListener('click', () => native('plugins:refresh'));
+els.btnOpenPlugins.addEventListener('click', () => openPluginModal('asr-model'));
 
-els.btnLlmPluginsRefresh.addEventListener('click', () => native('plugins:refresh'));
+els.btnOpenLlmPlugins.addEventListener('click', () => openPluginModal('llm-model'));
+
+els.btnModalClose.addEventListener('click', () => closePluginModal());
+
+els.btnModalRefresh.addEventListener('click', () => native('plugins:refresh'));
+
+els.pluginModal.addEventListener('click', (e) => {
+  if (e.target === els.pluginModal) closePluginModal();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && els.pluginModal && !els.pluginModal.hidden) closePluginModal();
+});
+
+for (const tab of els.modalTabs) {
+  tab.addEventListener('click', () => {
+    ui.pluginModalKind = tab.dataset.kind === 'llm-model' ? 'llm-model' : 'asr-model';
+    ui.pluginModalSig = '';
+    renderPluginModal(true);
+  });
+}
 
 els.btnDepFix.addEventListener('click', () => native('deps:fix'));
 
@@ -1463,6 +1528,7 @@ document.addEventListener('asr-lang-change', () => {
   ui.llmSig = '';
   ui.pluginsSig = '';
   ui.llmPluginsSig = '';
+  ui.pluginModalSig = '';
   if (ui.lastStats) {
     // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
     onStats(ui.lastStats);
