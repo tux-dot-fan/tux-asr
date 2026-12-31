@@ -388,6 +388,15 @@ const I18N_STRINGS = {
     "未检测到 tux-im（D-Bus 服务不在线）：会复制到剪贴板并提示，不会使用 ydotool。": "tux-im not detected (D-Bus service offline): text is copied to the clipboard with a notice; ydotool is not used.",
     "tux-im 在线：tux-im 激活且有焦点输入框时直接通过 IBus 提交，不覆盖剪贴板；否则自动回退到剪贴板 + ydotool。": "tux-im is online: commit straight via IBus when tux-im is active with a focused input (clipboard untouched); otherwise fall back to clipboard + ydotool.",
     "未检测到 tux-im（D-Bus 服务不在线）：会自动回退到剪贴板 + ydotool；启用 tux-im 后无需配置即可走 IBus 提交。": "tux-im not detected (D-Bus service offline): falls back to clipboard + ydotool; once tux-im is enabled, IBus commit works without configuration.",
+    "tux-im 集成（可选）": "tux-im integration (optional)",
+    "未检测到": "Not detected",
+    "已连接": "Connected",
+    "获取 tux-im（GitHub）": "Get tux-im (GitHub)",
+    "查看 tux-im 项目": "View tux-im project",
+    "已检测到 tux-im 的 IBus 服务；把上方「文本注入方式」改为自动或仅 tux-im 即可启用 IBus 提交。": "tux-im IBus service detected; change “Text injection method” above to Auto or tux-im only to enable IBus commit.",
+    "已检测到 tux-im 的 IBus 服务：在 tux-im 激活且有焦点输入框时，识别结果会直接通过 IBus 提交，不覆盖剪贴板。": "tux-im IBus service detected: when tux-im is active with a focused input, transcripts are committed straight through IBus without touching the clipboard.",
+    "当前注入方式为剪贴板 + ydotool；推荐安装 tux-im 并改用自动模式：识别结果通过 IBus 直接提交到输入框，不覆盖剪贴板、不依赖 ydotool。": "Injection is set to clipboard + ydotool; installing tux-im and switching to Auto is recommended: transcripts are committed via IBus, without touching the clipboard or needing ydotool.",
+    "推荐安装 tux-im：它是 IBus 输入法引擎，识别结果会通过 IBus 直接提交到当前输入框——不覆盖剪贴板、不依赖 ydotool，也不会遇到 Ctrl+V 粘贴失败。当前未检测到 tux-im，自动模式会回退到剪贴板 + ydotool。": "Recommended: install tux-im, an IBus input-method engine that commits transcripts straight into the focused input — no clipboard overwrite, no ydotool, no Ctrl+V paste failures. tux-im is not detected right now, so Auto mode falls back to clipboard + ydotool.",
   },
 };
 
@@ -474,6 +483,7 @@ const I18N_BACKEND_PATTERNS = {
     [/^已添加云端模型：(.+)$/s, 'Cloud model added: $1'],
     [/^已删除云端模型：(.+)$/s, 'Cloud model deleted: $1'],
     [/^已切换到 (.+)$/s, 'Switched to $1'],
+    [/^无法打开浏览器，请手动访问：(.+)$/s, 'Could not open a browser — visit: $1'],
     [/^注入方式已切换为：(.+)$/s, 'Injection method switched to: $1'],
     [/^该模型是当前使用的本地模型，请先切换再删除$/s, 'This is the local model in use — switch before deleting'],
     [/^停止失败：(.*)$/s, 'Failed to stop: $1'],

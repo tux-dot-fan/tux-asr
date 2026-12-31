@@ -3847,6 +3847,18 @@ function saveReplacements(text) {
   syncHotwordsFile().catch(logErr);
 }
 
+function openExternalUrl(url) {
+  const u = String(url || '');
+  if (!/^https?:\/\//.test(u)) return;
+  try {
+    Gio.AppInfo.launch_default_for_uri(u, null);
+    writeLog(`open-url ${u}`);
+  } catch (e) {
+    writeLog('open-url failed: ' + (e.message || e));
+    sendToUI({ type: 'toast', text: '无法打开浏览器，请手动访问：' + u });
+  }
+}
+
 async function setInjectOptions(msg) {
   if (!state.config) return;
   state.config.inject = Object.assign({ restoreClipboard: true, method: 'auto' }, state.config.inject || {});
@@ -4046,6 +4058,9 @@ function handleMessage(raw, view) {
       break;
     case 'inject:set':
       setInjectOptions(msg).catch(logErr);
+      break;
+    case 'open-url':
+      openExternalUrl(String(msg.url || ''));
       break;
     case 'history:clear':
       clearHistory();

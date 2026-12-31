@@ -78,6 +78,10 @@ const els = {
   injectRestore: $('inject-restore-clipboard'),
   injectMethod: $('inject-method'),
   injectMethodHint: $('inject-method-hint'),
+  tuximCard: $('tuxim-card'),
+  tuximStatus: $('tuxim-status'),
+  tuximDesc: $('tuxim-desc'),
+  btnOpenTuxim: $('btn-open-tuxim'),
   autostart: $('autostart-enabled'),
   correctEnabled: $('correct-enabled'),
   shortcutStatus: $('shortcut-status'),
@@ -1274,6 +1278,25 @@ function onStats(msg) {
         hint = t('未检测到 tux-im（D-Bus 服务不在线）：会自动回退到剪贴板 + ydotool；启用 tux-im 后无需配置即可走 IBus 提交。');
       }
       els.injectMethodHint.textContent = hint;
+      if (els.tuximStatus && els.tuximDesc && els.btnOpenTuxim) {
+        if (present) {
+          els.tuximStatus.className = 'badge running';
+          els.tuximStatus.textContent = t('已连接');
+          els.tuximDesc.textContent = method === 'clipboard'
+            ? t('已检测到 tux-im 的 IBus 服务；把上方「文本注入方式」改为自动或仅 tux-im 即可启用 IBus 提交。')
+            : t('已检测到 tux-im 的 IBus 服务：在 tux-im 激活且有焦点输入框时，识别结果会直接通过 IBus 提交，不覆盖剪贴板。');
+          els.btnOpenTuxim.className = 'btn ghost';
+          els.btnOpenTuxim.textContent = t('查看 tux-im 项目');
+        } else {
+          els.tuximStatus.className = 'badge missing';
+          els.tuximStatus.textContent = t('未检测到');
+          els.tuximDesc.textContent = method === 'clipboard'
+            ? t('当前注入方式为剪贴板 + ydotool；推荐安装 tux-im 并改用自动模式：识别结果通过 IBus 直接提交到输入框，不覆盖剪贴板、不依赖 ydotool。')
+            : t('推荐安装 tux-im：它是 IBus 输入法引擎，识别结果会通过 IBus 直接提交到当前输入框——不覆盖剪贴板、不依赖 ydotool，也不会遇到 Ctrl+V 粘贴失败。当前未检测到 tux-im，自动模式会回退到剪贴板 + ydotool。');
+          els.btnOpenTuxim.className = 'btn primary';
+          els.btnOpenTuxim.textContent = t('获取 tux-im（GitHub）');
+        }
+      }
     }
   }
   if (msg.autostart && document.activeElement !== els.autostart) {
@@ -1602,6 +1625,10 @@ els.injectRestore.addEventListener('change', () => {
 
 els.injectMethod.addEventListener('change', () => {
   native('inject:set', { method: els.injectMethod.value });
+});
+
+els.btnOpenTuxim.addEventListener('click', () => {
+  native('open-url', { url: 'https://github.com/tux-dot-fan/tux-im' });
 });
 
 els.autostart.addEventListener('change', () => {

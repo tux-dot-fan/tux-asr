@@ -182,7 +182,7 @@
 - `ibus`：只尝试 tux-im；失败时只复制到剪贴板并提示，不调用 `ydotool`。
 - `clipboard`：只走旧的 `wl-copy` + `ydotool` 路径。
 
-完整协议见 [`docs/tux-im-protocol-v1.md`](docs/tux-im-protocol-v1.md)。协议 v1（session D-Bus）：服务名 `org.tuxdotfan.TuxIm`，对象 `/org/tuxdotfan/TuxIm`，接口 `org.tuxdotfan.TuxIm.v1`，方法 `GetStatus() -> a{sv}`（`api_version`、`enabled`、`has_focus`、`engine`、`capabilities`）和 `CommitText(s) -> b`。tux-asr 用 `Gio.bus_watch_name` 监听服务名（不唤醒进程），提交时调 `GetStatus`（超时 200ms）和 `CommitText`（超时 500ms）。两个项目互不依赖：tux-im 不在、版本旧或返回 false 时 tux-asr 静默回退；tux-im 也不依赖 tux-asr。日志会记录实际走的路径（`injected via tux-im (IBus)` 或回退原因）。
+tux-im 项目：[github.com/tux-dot-fan/tux-im](https://github.com/tux-dot-fan/tux-im)。完整协议见 [`docs/tux-im-protocol-v1.md`](docs/tux-im-protocol-v1.md)。协议 v1（session D-Bus）：服务名 `org.tuxdotfan.TuxIm`，对象 `/org/tuxdotfan/TuxIm`，接口 `org.tuxdotfan.TuxIm.v1`，方法 `GetStatus() -> a{sv}`（`api_version`、`enabled`、`has_focus`、`engine`、`capabilities`）和 `CommitText(s) -> b`。tux-asr 用 `Gio.bus_watch_name` 监听服务名（不唤醒进程），提交时调 `GetStatus`（超时 200ms）和 `CommitText`（超时 500ms）。两个项目互不依赖：tux-im 不在、版本旧或返回 false 时 tux-asr 静默回退；tux-im 也不依赖 tux-asr。日志会记录实际走的路径（`injected via tux-im (IBus)` 或回退原因）。
 - 关闭主窗口只是隐藏：应用继续在后台运行，快捷键照常可用；侧栏的**退出**才会真正退出
 - **开机自动启动**开关会写入 `~/.config/autostart/local.asrapp.Asr.desktop`，以 `--hidden` 启动（登录后不弹窗，快捷键立即生效）
 
@@ -232,16 +232,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.1.0-1_all.deb
+sudo apt install ./tux-asr_1.2.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.1.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.2.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.1.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.2.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-1.1.0.tar.gz && cd tux-asr-1.1.0 && ./launch.sh
+tar -xzf tux-asr-1.2.0.tar.gz && cd tux-asr-1.2.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -256,7 +256,7 @@ tar -xzf tux-asr-1.1.0.tar.gz && cd tux-asr-1.1.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **178 KB**（`tux-asr_1.1.0-1_all.deb`），`.rpm` 186 KB，Arch 包 175 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **178 KB**（`tux-asr_1.2.0-1_all.deb`），`.rpm` 186 KB，Arch 包 175 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -264,7 +264,7 @@ tar -xzf tux-asr-1.1.0.tar.gz && cd tux-asr-1.1.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.1.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.2.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

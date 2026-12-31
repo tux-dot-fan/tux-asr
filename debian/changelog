@@ -1,3 +1,17 @@
+tux-asr (1.2.0-1) unstable; urgency=medium
+
+  * feat(ui): recommend installing tux-im in the Shortcut / Overlay panel
+    - new "tux-im integration (optional)" card: shows detected / not detected
+      status from the cached D-Bus name watch, explains the benefit (IBus
+      commit, clipboard untouched, no ydotool) and links to the tux-im GitHub
+      project; status and wording adapt to the selected injection method
+    - "open-url" bridge message opens https links with Gio.AppInfo (logged;
+      toast with the URL if no browser handler)
+    - zh/en i18n, README links the tux-im project; 04-shortcut screenshots
+      recaptured; version 1.2.0
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 21:00:00 +0800
+
 tux-asr (1.1.0-1) unstable; urgency=medium
 
   * feat(inject): optional IBus commit through tux-im (protocol v1)
