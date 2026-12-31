@@ -1,3 +1,19 @@
+tux-asr (0.10.0-1) unstable; urgency=medium
+
+  * feat(input-test): show the ASR result and the corrected result in two boxes
+    - backend no longer applies the replacement dictionary inside
+      transcribeCurrent; the final message carries raw (raw model output) plus
+      corrected/correctError, and the dictionary + AI correction are only
+      applied to the final text (used for clipboard / history / injection)
+    - Input test page: side-by-side "ASR 结果" (read-only raw output, live
+      preview goes here) and "校正结果" (editable; dictionary + AI correction;
+      status badge: AI correction applied / off (dictionary only) / failed);
+      copy, AI summary and clear operate on the corrected box; live char counts
+      for both boxes; zh/en i18n
+    - 02-input-test screenshots recaptured; README (en/zh) updated; version 0.10.0
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 16:30:00 +0800
+
 tux-asr (0.9.0-1) unstable; urgency=medium
 
   * feat(local-llm): editable host port for the local LLM container

@@ -216,15 +216,28 @@
               <div class="small" id="record-sub">停止录音后自动复制到剪贴板</div>
             </div>
           </div>
-          <div class="editor-wrap">
-            <textarea id="text" spellcheck="false" placeholder="识别结果会显示在这里，停止录音后可直接编辑…"></textarea>
-            <div class="editor-actions">
-              <span class="small" id="char-count">0 字</span>
-              <div class="btn-row">
-                <button id="btn-clear" class="btn ghost">清空</button>
-                <button id="btn-ai-summarize" class="btn ghost">AI 总结</button>
-                <button id="btn-copy" class="btn primary">复制文本</button>
+          <div class="result-grid">
+            <div class="result-box">
+              <div class="result-head">
+                <span class="result-title">ASR 结果</span>
+                <span class="small" id="asr-char-count">0 字</span>
               </div>
+              <textarea id="asr-text" spellcheck="false" readonly placeholder="ASR 原始识别结果（模型输出）…"></textarea>
+            </div>
+            <div class="result-box">
+              <div class="result-head">
+                <span class="result-title">校正结果</span>
+                <span class="small" id="correct-status">—</span>
+              </div>
+              <textarea id="text" spellcheck="false" placeholder="校正后的文本（替换词典 + AI 纠错），可编辑；复制 / 注入用这里…"></textarea>
+            </div>
+          </div>
+          <div class="editor-actions" style="margin-top:10px">
+            <span class="small" id="char-count">0 字</span>
+            <div class="btn-row">
+              <button id="btn-clear" class="btn ghost">清空</button>
+              <button id="btn-ai-summarize" class="btn ghost">AI 总结</button>
+              <button id="btn-copy" class="btn primary">复制文本</button>
             </div>
           </div>
         </div>

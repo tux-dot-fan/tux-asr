@@ -69,6 +69,9 @@ const els = {
   recordStatus: $('record-status'),
   recordSub: $('record-sub'),
   text: $('text'),
+  asrText: $('asr-text'),
+  asrCharCount: $('asr-char-count'),
+  correctStatus: $('correct-status'),
   charCount: $('char-count'),
   btnClear: $('btn-clear'),
   btnCopy: $('btn-copy'),
@@ -187,8 +190,15 @@ function appendLog(text) {
 }
 
 function updateCharCount() {
-  const len = [...els.text.value].length;
-  els.charCount.textContent = t('{n} 字', { n: len });
+  els.charCount.textContent = t('{n} 字', { n: [...els.text.value].length });
+  els.asrCharCount.textContent = t('{n} 字', { n: [...els.asrText.value].length });
+}
+
+function setCorrectStatus(text, kind) {
+  if (!els.correctStatus) return;
+  els.correctStatus.textContent = text || '—';
+  els.correctStatus.classList.toggle('ok', kind === 'ok');
+  els.correctStatus.classList.toggle('warn', kind === 'warn');
 }
 
 function setTimerRunning(running) {
@@ -237,6 +247,7 @@ function applyRecordingUI() {
   els.recordLabel.textContent = recording ? t('停止录音') : transcribing ? t('识别中…') : t('开始录音');
   els.btnRecord.disabled = transcribing || (!recording && !ui.serviceRunning);
   els.text.readOnly = recording || transcribing || ui.aiBusy;
+  els.asrText.readOnly = true;
   els.btnClear.disabled = recording || transcribing || ui.aiBusy;
   els.btnAiSummarize.disabled = recording || transcribing || ui.aiBusy;
   els.btnAiSummarize.textContent = ui.aiBusy ? t('总结中…') : t('AI 总结');
@@ -1025,6 +1036,7 @@ function onStats(msg) {
   ui.llm = msg.llm || null;
   ui.history = Array.isArray(msg.history) ? msg.history : [];
   ui.ai = msg.ai || {};
+  ui.correctEnabled = Boolean(msg.correct && msg.correct.enabled);
   ui.busy = new Set(Array.isArray(msg.busy) ? msg.busy : []);
   const active = ui.services.find((s) => s.active) || null;
   ui.activeId = active ? active.id : null;
@@ -1166,7 +1178,9 @@ function onState(msg) {
   ui.transcribing = Boolean(msg.transcribing);
 
   if (ui.recording && !wasRecording) {
+    els.asrText.value = '';
     els.text.value = '';
+    setCorrectStatus('—');
     updateCharCount();
     els.recordStatus.textContent = t('正在录音并实时识别…');
     els.recordSub.textContent = t('再次点击按钮停止录音，停止后自动复制完整文本');
@@ -1176,6 +1190,7 @@ function onState(msg) {
     if (ui.transcribing) {
       els.recordStatus.textContent = t('录音结束，正在转写完整音频…');
       els.recordSub.textContent = t('请稍候');
+      setCorrectStatus(ui.correctEnabled ? t('转写 + AI 纠错中…') : t('转写中…'));
     }
   }
   if (!ui.recording && !ui.transcribing) {
@@ -1192,7 +1207,7 @@ function onPartial(msg) {
     return;
   }
   if (typeof msg.text === 'string' && ui.recording) {
-    els.text.value = msg.text;
+    els.asrText.value = msg.text;
     updateCharCount();
     els.recordStatus.textContent = msg.text ? t('实时识别中…') : t('正在聆听…');
   }
@@ -1206,8 +1221,16 @@ function onFinal(msg) {
   if (msg.error) {
     toast(t('转写失败：{err}', { err: msg.error }));
     els.recordStatus.textContent = t('转写失败');
+    els.asrText.value = '';
+    els.text.value = '';
+    setCorrectStatus('—');
+    updateCharCount();
   } else {
+    els.asrText.value = typeof msg.raw === 'string' ? msg.raw : (msg.text || '');
     els.text.value = msg.text || '';
+    if (msg.corrected) setCorrectStatus(t('已应用 AI 纠错'), 'ok');
+    else if (msg.correctError) setCorrectStatus(t('AI 纠错失败，显示未纠正文本'), 'warn');
+    else setCorrectStatus(t('未启用 AI 纠错（仅替换词典）'));
     updateCharCount();
     els.recordStatus.textContent = msg.text ? t('转写完成，可直接编辑') : t('未识别到语音');
     els.recordSub.textContent = t('停止录音后自动复制到剪贴板');
@@ -1256,6 +1279,7 @@ window.__asrNative = (msg) => {
       break;
     case 'ai:result':
       els.text.value = msg.text || '';
+      setCorrectStatus(t('已替换为 AI 总结结果'));
       updateCharCount();
       break;
     case 'ai:done':
@@ -1532,7 +1556,9 @@ els.btnCopy.addEventListener('click', () => {
 
 els.btnClear.addEventListener('click', () => {
   if (ui.recording || ui.transcribing) return;
+  els.asrText.value = '';
   els.text.value = '';
+  setCorrectStatus('—');
   updateCharCount();
   els.text.focus();
 });

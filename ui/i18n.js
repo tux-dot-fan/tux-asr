@@ -298,6 +298,16 @@ const I18N_STRINGS = {
     '保存端口': 'Save port',
     '容器内固定 8080，这里改的是本机监听端口；保存后会重建容器（如已安装）': 'The container always listens on 8080; this is the host port. Saving recreates the container if installed.',
     '端口无效，请输入 1024–65535 之间的数字': 'Invalid port — enter a number between 1024 and 65535',
+    "ASR 结果": "ASR result",
+    "校正结果": "Corrected result",
+    "ASR 原始识别结果（模型输出）…": "Raw ASR output (model result)…",
+    "校正后的文本（替换词典 + AI 纠错），可编辑；复制 / 注入用这里…": "Corrected text (replacement dictionary + AI correction), editable; copy / inject uses this…",
+    "已应用 AI 纠错": "AI correction applied",
+    "未启用 AI 纠错（仅替换词典）": "AI correction off (replacement dictionary only)",
+    "AI 纠错失败，显示未纠正文本": "AI correction failed — showing uncorrected text",
+    "转写 + AI 纠错中…": "Transcribing + AI correcting…",
+    "转写中…": "Transcribing…",
+    "已替换为 AI 总结结果": "Replaced with AI summary",
   },
 };
 

@@ -1132,3 +1132,49 @@ textarea.ai-prompt {
   font-size: 13px;
 }
 
+
+/* ---------- 输入测试：ASR 结果 / 校正结果 双栏 ---------- */
+.result-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.result-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.result-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.result-box textarea {
+  min-height: 180px;
+  max-height: 40vh;
+}
+
+#correct-status.ok {
+  color: var(--ok);
+}
+
+#correct-status.warn {
+  color: var(--warn);
+}
+
+@media (max-width: 900px) {
+  .result-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

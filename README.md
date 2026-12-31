@@ -44,9 +44,9 @@
   <img src="docs/screenshots/en/05-overlay.png" width="620" alt="Overlay window">
 </p>
 
-**② Main window**: three working pages — **ASR engine** (services + models + VAD in one place), **Input test** (record, live transcript, hotwords) and **AI correction** (cloud endpoint, local llama.cpp, correction toggle) — plus Shortcut/Overlay, History and Logs.
+**② Main window**: three working pages — **ASR engine** (services + models + VAD in one place), **Input test** (record, ASR result + corrected result side by side, hotwords) and **AI correction** (cloud endpoint, local llama.cpp, correction toggle) — plus Shortcut/Overlay, History and Logs.
 
-| Input test (panel recording + live transcript + hotwords) | ASR engine (containers, models, VAD) |
+| Input test (record + ASR / corrected results + hotwords) | ASR engine (containers, models, VAD) |
 |---|---|
 | ![Input test](docs/screenshots/en/02-input-test.png) | ![ASR engine](docs/screenshots/en/01-engine.png) |
 
@@ -134,9 +134,10 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 
 The **Input test** page is where you exercise the pipeline from the panel (the screenshot above shows it with the hotword card at the bottom):
 - Click "Start recording": `pw-record` captures 16 kHz mono PCM
-- While recording, audio so far is sent for recognition every 1.5 s and the text appears live; click again to stop, run the full transcription and copy the text to the clipboard (`wl-copy`)
+- Two result boxes side by side: **ASR result** (read-only, raw model output; live preview while recording goes here) and **Corrected result** (replacement dictionary + optional AI correction; editable, this is what gets copied / injected)
+- While recording, audio so far is sent for recognition every 1.5 s and the raw text appears live in the ASR box; click again to stop, run the full transcription and copy the final text to the clipboard (`wl-copy`)
 - After stopping the text box is editable; "Copy text" copies the edited content again; live preview pauses after 45 s while the final pass still covers the whole recording
-- **Replacement dictionary** (card below the editor): one rule per line — `recognised => wanted` (`->`, `→` also work, `#` comments) — or just a single word to make it a **hotword**. Rules apply to live previews and the final text, so names and jargon come out right without a bigger model
+- **Replacement dictionary** (card below the editor): one rule per line — `recognised => wanted` (`->`, `→` also work, `#` comments) — or just a single word to make it a **hotword**. Rules are applied to the corrected result (the ASR box keeps the raw model output for comparison), so names and jargon come out right without a bigger model
 - **Phonetic matching** (on by default, checkbox in the card): a tone-less pinyin pass rewrites homophone windows to the listed spelling — add `长鑫存储` and `长欣存储` / `长心存储` are corrected too (CJK-only entries, multi-reading characters matched leniently; turn it off in the card if you only want literal replacements)
 - **Decoding-time hotwords**: pick the `Zipformer zh` model and the CJK-only entries of the same dictionary are written to `<models>/zipformer-zh/hotwords.txt` and used as sherpa-onnx hotwords (`modified_beam_search`, `modeling_unit=cjkchar`, score 1.5). The container watches the file's mtime and rebuilds the recognizer in place, so edits apply without restarting the service. Other models ignore this (sherpa-onnx only supports hotwords on transducer models)
 
@@ -153,7 +154,7 @@ The **AI correction** page merges the OpenAI-compatible endpoint settings, the s
   - model name (default `deepseek-chat`)
   - API key (never echoed back after saving; leave empty to keep the current one)
   - summary prompt (used as the system message)
-- Click "AI Summary" on the Input test page: the text box content is sent as the user message to
+- Click "AI Summary" on the Input test page: the corrected-result box content is sent as the user message to
   `<API base>/chat/completions` (JSON, `temperature=0.3`), and `choices[0].message.content` is written back into the text box and copied to the clipboard
 - Requests use `curl`; an empty result, non-2xx HTTP status or an `error` field surfaces the failure reason in the UI
 - **Transcript correction** (card in the AI panel): when enabled, every final transcript is sent to the same endpoint with a minimal-fix prompt (homophones, terms, punctuation; never rewrite); the dictionary entries are passed as the vocabulary, and a reply longer than ~3× the input is discarded so a chatty model cannot rewrite your text. Failures fall back to the raw transcript. Adds 0.5–2 s when on
@@ -216,16 +217,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.9.0-1_all.deb
+sudo apt install ./tux-asr_0.10.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.9.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.10.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.9.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.10.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.9.0.tar.gz && cd tux-asr-0.9.0 && ./launch.sh
+tar -xzf tux-asr-0.10.0.tar.gz && cd tux-asr-0.10.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -240,7 +241,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~164 KB package is an advantage
 
-The `.deb` is **164 KB** (`tux-asr_0.9.0-1_all.deb`), the `.rpm` 175 KB, the Arch package 164 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **164 KB** (`tux-asr_0.10.0-1_all.deb`), the `.rpm` 175 KB, the Arch package 164 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -248,7 +249,7 @@ The `.deb` is **164 KB** (`tux-asr_0.9.0-1_all.deb`), the `.rpm` 175 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.9.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.10.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.

@@ -42,9 +42,9 @@
   <img src="docs/screenshots/05-overlay.png" width="620" alt="Overlay 浮窗">
 </p>
 
-**② 主界面**：三个工作页 —— **ASR 引擎**（容器 + 模型 + VAD 合在一页）、**输入测试**（面板录音、实时转写、热词测试）、**AI 校正**（云端接口、本地 llama.cpp、智能纠错开关），外加快捷键 / Overlay、历史、日志。
+**② 主界面**：三个工作页 —— **ASR 引擎**（容器 + 模型 + VAD 合在一页）、**输入测试**（面板录音、ASR 结果 + 校正结果双栏、热词测试）、**AI 校正**（云端接口、本地 llama.cpp、智能纠错开关），外加快捷键 / Overlay、历史、日志。
 
-| 输入测试（面板录音 + 实时转写 + 热词） | ASR 引擎（容器、模型、VAD） |
+| 输入测试（录音 + ASR / 校正结果 + 热词） | ASR 引擎（容器、模型、VAD） |
 |---|---|
 | ![输入测试](docs/screenshots/02-input-test.png) | ![ASR 引擎](docs/screenshots/01-engine.png) |
 
@@ -134,9 +134,10 @@
 
 **输入测试** 页用来在面板里走通整条链路（上方截图里页面底部就是热词卡片）：
 - 点击「开始录音」：`pw-record` 录制 16kHz 单声道 PCM
-- 录音中每 1.5 秒把已录音频送去识别，文本实时上屏；再次点击停止做完整识别，文本自动复制到剪贴板（`wl-copy`）
+- 两个并排文本框：**ASR 结果**（只读，模型原始输出；录音中的实时预览显示在这里）和 **校正结果**（替换词典 + 可选 AI 纠错；可编辑，复制 / 注入用这里的文本）
+- 录音中每 1.5 秒把已录音频送去识别，原始文本实时上屏到 ASR 结果框；再次点击停止做完整识别，校正后的文本自动复制到剪贴板（`wl-copy`）
 - 停止后文本框可编辑，「复制文本」再次复制编辑后的内容；超过 45 秒暂停实时预览，最终仍完整识别
-- **替换词典**（文本框下方的卡片）：每行一条 `识别结果 => 想要的内容`（`->`、`→` 也可以，`#` 开头是注释），或**只写一个词当热词**；对实时预览和最终结果都生效
+- **替换词典**（文本框下方的卡片）：每行一条 `识别结果 => 想要的内容`（`->`、`→` 也可以，`#` 开头是注释），或**只写一个词当热词**；作用于校正结果（ASR 结果框保留模型原始输出便于对比）
 - **近音匹配**（默认开，卡片里可关）：按无声调拼音把同音片段改成词表里的写法 —— 写上 `长鑫存储`，识别成 `长欣存储`／`长心存储` 也会被纠正（只对纯汉字词条生效，多音字按可能的读音宽松匹配）
 - **解码期热词**：切到 `Zipformer zh` 模型后，词典里的纯汉字词条会写入 `<models>/zipformer-zh/hotwords.txt` 并作为 sherpa-onnx 热词使用（`modified_beam_search`、`modeling_unit=cjkchar`、score 1.5）；容器按文件 mtime 原地重建 recognizer，改完词典即时生效、不用重启服务。其它模型不支持（sherpa-onnx 只有 transducer 模型支持热词）
 
@@ -153,7 +154,7 @@
   - 模型名（默认 `deepseek-chat`）
   - API Key（保存后不在页面回显，留空表示保持不变）
   - 总结提示词（作为 system 消息）
-- 在「输入测试」页点击「AI 总结」按钮：把文本框内容作为 user 消息发送到
+- 在「输入测试」页点击「AI 总结」按钮：把「校正结果」框内容作为 user 消息发送到
   `<API 地址>/chat/completions`（JSON，`temperature=0.3`），把返回的
   `choices[0].message.content` 写入文本框并自动复制到剪贴板，可继续编辑或再次复制
 - 请求用 `curl` 发送，结果为空、HTTP 非 2xx 或返回 `error` 时会在页面提示失败原因
@@ -218,16 +219,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.9.0-1_all.deb
+sudo apt install ./tux-asr_0.10.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.9.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.10.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.9.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.10.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.9.0.tar.gz && cd tux-asr-0.9.0 && ./launch.sh
+tar -xzf tux-asr-0.10.0.tar.gz && cd tux-asr-0.10.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -242,7 +243,7 @@ tar -xzf tux-asr-0.9.0.tar.gz && cd tux-asr-0.9.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **164 KB**（`tux-asr_0.9.0-1_all.deb`），`.rpm` 175 KB，Arch 包 164 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **164 KB**（`tux-asr_0.10.0-1_all.deb`），`.rpm` 175 KB，Arch 包 164 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -250,7 +251,7 @@ tar -xzf tux-asr-0.9.0.tar.gz && cd tux-asr-0.9.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.9.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.10.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

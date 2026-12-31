@@ -3158,7 +3158,7 @@ async function transcribeCurrent(token, { maxSeconds } = {}) {
   if (!data || typeof data.text !== 'string') {
     throw new Error('ASR 返回无效：' + (r.stderr || r.stdout || '').trim().slice(0, 200));
   }
-  data.text = applyReplacements(data.text);
+  // 原始模型输出原样返回；替换词典 / AI 纠错由调用方分别处理
   return data;
 }
 
@@ -3176,6 +3176,7 @@ async function sendPartial(token) {
       return;
     }
     state.partialPaused = false;
+    // 实时预览只显示 ASR 原始结果；替换词典 / AI 纠错在停止后显示在「校正结果」框
     sendToUI({ type: 'partial', text: data.text || '', language: data.language || '' });
   } catch (e) {
     if (token === state.session && !state.errorNotified) {
@@ -3277,13 +3278,20 @@ async function stopRecordingInner() {
   try {
     const data = await transcribeCurrent(token);
     if (!data || token !== state.session) return '';
-    let text = data.text || '';
+    const rawText = data.text || '';
+    let text = applyReplacements(rawText);
+    let corrected = false;
+    let correctError = '';
     if (text && state.config && state.config.correct && state.config.correct.enabled) {
       try {
         const fixed = await aiCorrect(text);
-        if (fixed && token === state.session) text = fixed;
+        if (fixed && token === state.session) {
+          text = fixed;
+          corrected = true;
+        }
       } catch (e) {
-        writeLog('智能纠错失败：' + (e.message || e));
+        correctError = e.message || String(e);
+        writeLog('智能纠错失败：' + correctError);
       }
     }
     state.lastText = text;
@@ -3298,6 +3306,9 @@ async function stopRecordingInner() {
     sendToUI({
       type: 'final',
       text,
+      raw: rawText,
+      corrected,
+      correctError,
       language: data.language || '',
       duration: data.duration || 0,
       copied: Boolean(text),
