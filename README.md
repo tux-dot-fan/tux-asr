@@ -32,7 +32,7 @@
 - 🧰 **Nothing gets lost**: Cancel discards a mis-triggered dictation without injecting anything, the previous clipboard is restored after injecting, and every transcript is kept in a local History panel (copy / re-inject). A replacement dictionary fixes names and jargon.
 - 🎯 **Hotwords that survive homophones**: a bare word (`长鑫存储`) in the dictionary also catches homophone spellings (`长欣存储`) via tone-less pinyin matching; with the Zipformer zh model the same list becomes decoding-time hotword biasing. Optional AI correction (your own OpenAI-compatible endpoint or the local Qwen3) polishes each transcript.
 - 🌏 **Chinese / English UI**: follows the system language automatically, one-click switch in the sidebar header (see [Languages](#languages)).
-- 📦 **A 166 KB native package**: GTK/WebKit come from your distro, nothing is bundled — one `.deb` covers Debian 13+ and Ubuntu 24.04+ with no per-release builds (explained under [Install](#install)).
+- 📦 **A 168 KB native package**: GTK/WebKit come from your distro, nothing is bundled — one `.deb` covers Debian 13+ and Ubuntu 24.04+ with no per-release builds (explained under [Install](#install)).
 
 > Architecture: the UI is local HTML/CSS/JS loaded by WebKitGTK 6.0; the logic and system integration (Docker service management, model downloads, recording, clipboard, shortcuts, text injection) is GJS.
 
@@ -240,9 +240,9 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 - Every push to `main` builds all packages and smoke-tests the real app on `ubuntu:24.04`, `debian:trixie`, `fedora:latest` and `archlinux:latest`, so a distro that drifts fails CI by name. A `v*` tag publishes the packages to this repo's Releases.
 - The Docker image and the ASR models are **not** in the package: the UI builds the image and downloads the model on first use (CPU only, no GPU needed).
 
-### Why the ~166 KB package is an advantage
+### Why the ~168 KB package is an advantage
 
-The `.deb` is **166 KB** (`tux-asr_0.10.1-1_all.deb`), the `.rpm` 176 KB, the Arch package 166 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **168 KB** (`tux-asr_0.10.1-1_all.deb`), the `.rpm` 178 KB, the Arch package 166 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -256,7 +256,7 @@ What that buys you:
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
 5. **You never wonder which version to download.** Pick the line for your distro (deb / rpm / Arch), install it, and the package manager handles the rest. The one thing to check is the baseline: the distro must ship gjs ≥ 1.72, GTK 4, WebKitGTK 6.0 and libadwaita ≥ 1.4 — that is Debian 13+, Ubuntu 24.04+, Fedora 39+, current Arch, and CI smoke-tests exactly those four on every push.
 
-Bundling the desktop stack instead (AppImage / Flatpak) would be 150–300 MB, would still have to punch holes for `docker.sock`, `/dev/uinput` and PipeWire, and would go stale between releases — a bad trade for a 166 KB app.
+Bundling the desktop stack instead (AppImage / Flatpak) would be 150–300 MB, would still have to punch holes for `docker.sock`, `/dev/uinput` and PipeWire, and would go stale between releases — a bad trade for a 168 KB app.
 
 ## Run from source
 
