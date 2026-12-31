@@ -274,7 +274,7 @@ const I18N_MODEL_DESC = {
     'paraformer-zh': 'Non-autoregressive Chinese model, extremely fast; output has no punctuation — good for short Chinese phrases.',
     'paraformer-zh-small': 'Lightweight Chinese Paraformer (int8, ~82MB); less memory, slightly lower accuracy.',
     'whisper-small': 'Multilingual Whisper small; slower on CPU, Chinese by default.',
-    'zipformer-zh': 'Chinese Zipformer transducer (int8, ~80MB): the only model with decoding-time hotwords (contextual biasing) — pick it when names/jargon matter; no punctuation and slower than SenseVoice.',
+    'zipformer-zh': 'Chinese Zipformer transducer (int8, ~73MB): the only model with decoding-time hotwords (contextual biasing) — pick it when names/jargon matter; no punctuation and slower than SenseVoice.',
     'qwen3-0.6b': '~378MB, fast on CPU, good for summarising / rewriting / simple Q&A.',
     'qwen3-1.7b': '~1.03GB, a bit better quality, slower than 0.6B on CPU.',
   },

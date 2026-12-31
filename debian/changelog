@@ -1,3 +1,14 @@
+tux-asr (0.5.1-1) unstable; urgency=medium
+
+  * Fix zipformer-zh download always failing with "download too small": the decoder
+    check expected 3 MiB while the real int8 decoder is 3,118,429 bytes (just under
+    3 MiB), so the file was rejected every time. Correct minBytes/sizeBytes for all
+    four zipformer files to the real upstream sizes (encoder 68,778,564, decoder
+    3,118,429, joiner 2,858,432, tokens 48,697; ~73 MB total) and update the
+    descriptions/README table accordingly
+
+ -- tux.fan <664543912@qq.com>  Wed, 30 Dec 2026 20:45:00 +0800
+
 tux-asr (0.5.0-1) unstable; urgency=medium
 
   * Dependency check + guided setup on the ASR engine page:

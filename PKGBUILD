@@ -1,6 +1,6 @@
 # Maintainer: tux.fan <664543912@qq.com>
 pkgname=tux-asr
-pkgver=0.5.0
+pkgver=0.5.1
 pkgrel=1
 pkgdesc="Offline voice input method (GJS + GTK4 + WebKitGTK): shortcut overlay injects text at the cursor"
 arch=('any')
