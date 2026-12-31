@@ -219,7 +219,7 @@
           <div class="result-grid">
             <div class="result-box">
               <div class="result-head">
-                <span class="result-title">ASR 结果</span>
+                <span class="result-title" title="模型原始输出，不经过替换词典与 AI 纠错；SenseVoice / Whisper 等模型自身会输出标点">ASR 结果</span>
                 <span class="small" id="asr-char-count">0 字</span>
               </div>
               <textarea id="asr-text" spellcheck="false" readonly placeholder="ASR 原始识别结果（模型输出）…"></textarea>
@@ -344,7 +344,7 @@
         <div class="card">
           <div class="card-head">
             <h3>转写智能纠错</h3>
-            <span class="hint" style="margin:0">用上面的接口对每次转写做最小修正（同音错字、术语、标点），只输出修正后的文本</span>
+            <span class="hint" style="margin:0">用上面的接口对每次转写做最小修正：只改同音错字与术语，不改写句子、不增删标点；改动过大或拿不准时保留原文</span>
           </div>
           <label class="checkbox-field">
             <input id="correct-enabled" type="checkbox">

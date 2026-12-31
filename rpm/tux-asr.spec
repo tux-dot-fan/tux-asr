@@ -1,5 +1,5 @@
 Name:           tux-asr
-Version:        0.10.0
+Version:        0.10.1
 Release:        1%{?dist}
 Summary:        Offline voice input method for Linux desktops (GJS + GTK4 + WebKitGTK)
 License:        GPL-3.0-or-later

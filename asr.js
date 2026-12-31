@@ -2663,11 +2663,15 @@ async function applyVadSettings(payload) {
 /* ---------- 通用 LLM 对话（智能纠错复用 AI 总结的接口配置） ---------- */
 
 const DEFAULT_CORRECT_PROMPT =
-  '你是语音识别的后处理助手。输入是 ASR 转写文本（可能中英混合）。请只做最小必要的修正：' +
-  '1) 纠正同音/近音错字和术语的错误写法；2) 补齐必要的标点与大小写；' +
-  '3) 不要扩写、不要删减内容、不要改写句子结构、不要解释；4) 保持原文语言（中文用简体）。' +
-  '如果提供了词汇表，遇到读音相同或相近的词请改成词汇表中的写法。' +
-  '只输出修正后的文本本身，不要加引号、编号或“修正后：”之类的前缀。';
+  '你是语音识别（ASR）文本的校对器。输入是一段 ASR 转写文本（可能中英混合）。' +
+  '只做一件事：找出明显的同音字、近音字、专有名词或术语错写并改正；其它一律保持原样。\n' +
+  '规则：\n' +
+  '1) 只允许替换个别错误的字或词；不要改写句子、不要调整语序、不要增删内容、不要换近义词或“润色”。\n' +
+  '2) 保留原文的标点、空格、数字和英文大小写；原文没有标点就不要自己加标点，模型已给出的标点照抄。\n' +
+  '3) 拿不准的地方不要改；如果原文没有明显错误，原样输出、一字不改。\n' +
+  '4) 不要解释、不要编号、不要输出引号或“修正后：”之类的前缀，只输出最终文本。\n' +
+  '5) 保持原文语言（中文用简体）。\n' +
+  '如果提供了词汇表，只有读音相同或相近时才改成词汇表中的写法；读音不接近不要强行替换。';
 
 /** 把用户词典里的目标词收集成词汇表（给纠错提示用）。 */
 function hotwordVocabulary() {
@@ -2748,6 +2752,35 @@ async function aiChat(systemPrompt, userText, timeoutSec = 30) {
 }
 
 /** 转写后的最小纠错；失败时返回空串（调用方保留原文）。 */
+/** 带上限的字符级编辑距离（超过 cap 提前返回 cap+1），用于判断纠错是否改动过大。 */
+function editDistanceCapped(a, b, cap) {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  const prev = new Array(b.length + 1);
+  const cur = new Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    cur[0] = i;
+    let rowMin = cur[0];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > cap) return cap + 1;
+    for (let j = 0; j <= b.length; j++) prev[j] = cur[j];
+  }
+  return prev[b.length];
+}
+
+const CORRECT_REFUSAL_RE =
+  /^(抱歉|对不起|作为(一个)?(AI|人工智能|语言模型)|我无法|无法(完成|提供)|以下(是|为)修正|说明[:：]|注[:：])/;
+
+/**
+ * 转写智能纠错：只接受“最小改动”的结果。
+ * 返回 { text, skipped }：skipped 为 '' 表示采用（或 text 为空表示放弃），
+ * 否则为 'too-large' | 'refusal' | 'empty' 之一。
+ */
 async function aiCorrect(text) {
   const vocab = hotwordVocabulary();
   const sys =
@@ -2759,10 +2792,22 @@ async function aiCorrect(text) {
   if (fixed.length > 1 && ((fixed.startsWith('"') && fixed.endsWith('"')) || (fixed.startsWith('“') && fixed.endsWith('”')))) {
     fixed = fixed.slice(1, -1).trim();
   }
-  if (!fixed) return '';
-  // 模型乱扩写/加解释时放弃
-  if (fixed.length > Math.max(text.length * 3, text.length + 40)) return '';
-  return fixed;
+  if (!fixed) return { text: '', skipped: 'empty' };
+  if (CORRECT_REFUSAL_RE.test(fixed) || (/\n\s*\n/.test(fixed) && fixed.length > text.length * 1.5)) {
+    writeLog(`智能纠错已放弃（模型返回说明文字）：${fixed.slice(0, 80)}`);
+    return { text: '', skipped: 'refusal' };
+  }
+  // 改动过大就放弃：长度变化超过 50% 或字符编辑距离超过 max(4, 20% 原文长度)
+  const maxEdits = Math.max(4, Math.ceil(text.length * 0.2));
+  if (
+    fixed.length > text.length * 1.5 + 5 ||
+    fixed.length < text.length * 0.5 - 5 ||
+    editDistanceCapped(text, fixed, maxEdits) > maxEdits
+  ) {
+    writeLog(`智能纠错已放弃（改动过大，保留原文）：${text.slice(0, 40)} -> ${fixed.slice(0, 40)}`);
+    return { text: '', skipped: 'too-large' };
+  }
+  return { text: fixed, skipped: '' };
 }
 
 /* ---------- AI 总结 ---------- */
@@ -3282,12 +3327,15 @@ async function stopRecordingInner() {
     let text = applyReplacements(rawText);
     let corrected = false;
     let correctError = '';
+    let correctSkipped = '';
     if (text && state.config && state.config.correct && state.config.correct.enabled) {
       try {
-        const fixed = await aiCorrect(text);
-        if (fixed && token === state.session) {
-          text = fixed;
+        const res = await aiCorrect(text);
+        if (res && res.text && token === state.session) {
+          text = res.text;
           corrected = true;
+        } else if (res && res.skipped) {
+          correctSkipped = res.skipped;
         }
       } catch (e) {
         correctError = e.message || String(e);
@@ -3309,6 +3357,7 @@ async function stopRecordingInner() {
       raw: rawText,
       corrected,
       correctError,
+      correctSkipped,
       language: data.language || '',
       duration: data.duration || 0,
       copied: Boolean(text),

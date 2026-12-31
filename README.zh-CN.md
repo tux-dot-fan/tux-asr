@@ -135,6 +135,7 @@
 **输入测试** 页用来在面板里走通整条链路（上方截图里页面底部就是热词卡片）：
 - 点击「开始录音」：`pw-record` 录制 16kHz 单声道 PCM
 - 两个并排文本框：**ASR 结果**（只读，模型原始输出；录音中的实时预览显示在这里）和 **校正结果**（替换词典 + 可选 AI 纠错；可编辑，复制 / 注入用这里的文本）
+- **ASR 结果框里的标点是 ASR 模型自己输出的，不是大模型加的**：SenseVoiceSmall 和 Whisper 原生带标点/ITN，Paraformer-zh 和 Zipformer 不带；AI 纠错只在「校正结果」框生效，也不会增删标点
 - 录音中每 1.5 秒把已录音频送去识别，原始文本实时上屏到 ASR 结果框；再次点击停止做完整识别，校正后的文本自动复制到剪贴板（`wl-copy`）
 - 停止后文本框可编辑，「复制文本」再次复制编辑后的内容；超过 45 秒暂停实时预览，最终仍完整识别
 - **替换词典**（文本框下方的卡片）：每行一条 `识别结果 => 想要的内容`（`->`、`→` 也可以，`#` 开头是注释），或**只写一个词当热词**；作用于校正结果（ASR 结果框保留模型原始输出便于对比）
@@ -158,7 +159,7 @@
   `<API 地址>/chat/completions`（JSON，`temperature=0.3`），把返回的
   `choices[0].message.content` 写入文本框并自动复制到剪贴板，可继续编辑或再次复制
 - 请求用 `curl` 发送，结果为空、HTTP 非 2xx 或返回 `error` 时会在页面提示失败原因
-- **转写智能纠错**（AI 面板里的卡片）：打开后每次最终转写都会按最小修正提示词发给同一接口（纠同音错字、术语、标点，不许改写）；词典词条作为词汇表一起给模型；回复超过原文约 3 倍直接丢弃，避免模型乱扩写；失败时保留原文。开启后每次多等 0.5–2 秒
+- **转写智能纠错**（AI 面板里的卡片）：打开后每次最终转写都会按最小修正提示词发给同一接口（只替换个别错字/术语，不改写、不换近义词、不增删标点）；词典词条作为词汇表一起给模型。回复是说明/拒绝、为空、或改动过大（长度变化 >50% 或编辑距离 > max(4, 原文约 20%)）时直接丢弃并保留原文，状态标签会标明原因；失败时同样保留原文。开启后每次多等 0.5–2 秒
 - 本地接口：用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`127.0.0.1:8080`）跑 `Qwen3-0.6B`（约 378 MB）或 `Qwen3-1.7B`（约 1.03 GB），再点「设为 AI 接口」一键切换
 - **本地 LLM 模型同样插件化**（同一份 `plugins/index.json` 里的 `kind: "llm-model"`，单个 GGUF 文件带大小 + sha256）：GGUF 模型列表里已装插件带「插件」标签，下方 **LLM 插件** 卡片列出在线条目，可检查更新 / 安装 / 更新 / 卸载；当前选中的本地 LLM 会被拒绝卸载
 - **本地 LLM 端口可编辑**：容器内始终监听 8080，本机监听端口（默认 8080）可在「AI 校正」页直接改（端口输入框 +「保存端口」）。保存时校验 1024–65535、拒绝已被 ASR 服务或本机其它程序占用的端口，然后重写 compose 文件、在已安装时重建容器；如果 AI 接口正指向旧的本地地址会一并更新
@@ -219,16 +220,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.10.0-1_all.deb
+sudo apt install ./tux-asr_0.10.1-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.10.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.10.1-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.10.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.10.1-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.10.0.tar.gz && cd tux-asr-0.10.0 && ./launch.sh
+tar -xzf tux-asr-0.10.1.tar.gz && cd tux-asr-0.10.1 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -243,7 +244,7 @@ tar -xzf tux-asr-0.10.0.tar.gz && cd tux-asr-0.10.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **166 KB**（`tux-asr_0.10.0-1_all.deb`），`.rpm` 176 KB，Arch 包 166 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **166 KB**（`tux-asr_0.10.1-1_all.deb`），`.rpm` 176 KB，Arch 包 166 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -251,7 +252,7 @@ tar -xzf tux-asr-0.10.0.tar.gz && cd tux-asr-0.10.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.10.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.10.1-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

@@ -135,6 +135,7 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 The **Input test** page is where you exercise the pipeline from the panel (the screenshot above shows it with the hotword card at the bottom):
 - Click "Start recording": `pw-record` captures 16 kHz mono PCM
 - Two result boxes side by side: **ASR result** (read-only, raw model output; live preview while recording goes here) and **Corrected result** (replacement dictionary + optional AI correction; editable, this is what gets copied / injected)
+- Punctuation in the **ASR result** box comes from the ASR model itself, not from the LLM: SenseVoiceSmall and Whisper output punctuation/ITN natively, while Paraformer-zh and Zipformer do not. The LLM correction never runs on the ASR box and never adds or removes punctuation
 - While recording, audio so far is sent for recognition every 1.5 s and the raw text appears live in the ASR box; click again to stop, run the full transcription and copy the final text to the clipboard (`wl-copy`)
 - After stopping the text box is editable; "Copy text" copies the edited content again; live preview pauses after 45 s while the final pass still covers the whole recording
 - **Replacement dictionary** (card below the editor): one rule per line — `recognised => wanted` (`->`, `→` also work, `#` comments) — or just a single word to make it a **hotword**. Rules are applied to the corrected result (the ASR box keeps the raw model output for comparison), so names and jargon come out right without a bigger model
@@ -157,7 +158,7 @@ The **AI correction** page merges the OpenAI-compatible endpoint settings, the s
 - Click "AI Summary" on the Input test page: the corrected-result box content is sent as the user message to
   `<API base>/chat/completions` (JSON, `temperature=0.3`), and `choices[0].message.content` is written back into the text box and copied to the clipboard
 - Requests use `curl`; an empty result, non-2xx HTTP status or an `error` field surfaces the failure reason in the UI
-- **Transcript correction** (card in the AI panel): when enabled, every final transcript is sent to the same endpoint with a minimal-fix prompt (homophones, terms, punctuation; never rewrite); the dictionary entries are passed as the vocabulary, and a reply longer than ~3× the input is discarded so a chatty model cannot rewrite your text. Failures fall back to the raw transcript. Adds 0.5–2 s when on
+- **Transcript correction** (card in the AI panel): when enabled, every final transcript is sent to the same endpoint with a minimal-fix prompt (only replace individual wrong characters/terms; never rewrite, never swap synonyms, never add or remove punctuation); the dictionary entries are passed as the vocabulary. A reply is discarded and the original kept (status badge explains why) when it contains an explanation/refusal, is empty, or changes the text too much — length change >50% or edit distance > max(4, ~20% of the text). Failures fall back to the uncorrected text. Adds 0.5–2 s when on
 - Local endpoint: run `Qwen3-0.6B` (~378 MB) or `Qwen3-1.7B` (~1.03 GB) through the `llama.cpp` container (`ghcr.io/ggml-org/llama.cpp:server`, `127.0.0.1:8080`) and click "Use as AI endpoint"
 - **Local LLM models are plugins too** (`kind: "llm-model"` in the same `plugins/index.json`, single GGUF file with size + sha256): the GGUF list shows a "Plugin" badge for installed ones, and the **LLM plugins** card below it lists online entries with check-for-updates / install / update / uninstall, exactly like the ASR model plugins; uninstalling refuses while the model is the selected local LLM
 - **Editable local LLM port**: the container always listens on 8080 inside, while the host port (default 8080) is editable in the AI correction page (Port field + Save port). Saving validates 1024–65535, rejects ports already used by an ASR service or listening on the host, regenerates the compose file, recreates the container when installed, and updates the AI endpoint if it was pointing at the old local URL
@@ -217,16 +218,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.10.0-1_all.deb
+sudo apt install ./tux-asr_0.10.1-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.10.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.10.1-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.10.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.10.1-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.10.0.tar.gz && cd tux-asr-0.10.0 && ./launch.sh
+tar -xzf tux-asr-0.10.1.tar.gz && cd tux-asr-0.10.1 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -241,7 +242,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~166 KB package is an advantage
 
-The `.deb` is **166 KB** (`tux-asr_0.10.0-1_all.deb`), the `.rpm` 176 KB, the Arch package 166 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **166 KB** (`tux-asr_0.10.1-1_all.deb`), the `.rpm` 176 KB, the Arch package 166 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -249,7 +250,7 @@ The `.deb` is **166 KB** (`tux-asr_0.10.0-1_all.deb`), the `.rpm` 176 KB, the Ar
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.10.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.10.1-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.

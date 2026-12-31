@@ -1230,7 +1230,14 @@ function onFinal(msg) {
     els.text.value = msg.text || '';
     if (msg.corrected) setCorrectStatus(t('已应用 AI 纠错'), 'ok');
     else if (msg.correctError) setCorrectStatus(t('AI 纠错失败，显示未纠正文本'), 'warn');
-    else setCorrectStatus(t('未启用 AI 纠错（仅替换词典）'));
+    else if (msg.correctSkipped) {
+      const skipText = {
+        'too-large': 'AI 纠错改动过大，已保留原文',
+        empty: 'AI 返回为空，已保留原文',
+        refusal: 'AI 返回了说明而不是文本，已保留原文',
+      }[msg.correctSkipped];
+      setCorrectStatus(skipText ? t(skipText) : t('未采用 AI 纠错：{reason}', { reason: msg.correctSkipped }), 'warn');
+    } else setCorrectStatus(t('未启用 AI 纠错（仅替换词典）'));
     updateCharCount();
     els.recordStatus.textContent = msg.text ? t('转写完成，可直接编辑') : t('未识别到语音');
     els.recordSub.textContent = t('停止录音后自动复制到剪贴板');

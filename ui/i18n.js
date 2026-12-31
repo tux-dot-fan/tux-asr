@@ -92,7 +92,7 @@ const I18N_STRINGS = {
     '继续': 'Resume',
     '取消': 'Cancel',
     '转写智能纠错': 'Transcript correction',
-    '用上面的接口对每次转写做最小修正（同音错字、术语、标点），只输出修正后的文本': 'Ask the endpoint above for a minimal fix-up of every transcript (homophones, terms, punctuation) and output only the corrected text',
+    '用上面的接口对每次转写做最小修正：只改同音错字与术语，不改写句子、不增删标点；改动过大或拿不准时保留原文': 'Ask the endpoint above for a minimal fix-up of every transcript: only fix homophones and terms — no rewriting, no added or removed punctuation; keep the original when the change is too large or uncertain',
     '转写完成后自动纠错（会多等 0.5–2 秒；用本地 LLM 时需先启动它）': 'Correct each transcript automatically (adds 0.5–2 s; the local LLM must be running when used)',
     '已开启转写智能纠错': 'Transcript correction enabled',
     '已关闭转写智能纠错': 'Transcript correction disabled',
@@ -308,6 +308,11 @@ const I18N_STRINGS = {
     "转写 + AI 纠错中…": "Transcribing + AI correcting…",
     "转写中…": "Transcribing…",
     "已替换为 AI 总结结果": "Replaced with AI summary",
+    "模型原始输出，不经过替换词典与 AI 纠错；SenseVoice / Whisper 等模型自身会输出标点": "Raw model output, before replacement dictionary and AI correction; SenseVoice / Whisper models produce punctuation themselves",
+    "AI 纠错改动过大，已保留原文": "AI correction changed too much — kept the original",
+    "AI 返回为空，已保留原文": "AI returned nothing — kept the original",
+    "AI 返回了说明而不是文本，已保留原文": "AI returned an explanation instead of text — kept the original",
+    "未采用 AI 纠错：{reason}": "AI correction skipped: {reason}",
   },
 };
 

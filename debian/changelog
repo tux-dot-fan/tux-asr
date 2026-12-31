@@ -1,3 +1,23 @@
+tux-asr (0.10.1-1) unstable; urgency=medium
+
+  * fix(correction): make transcript correction conservative so it cannot make
+    the text worse than the raw ASR output
+    - DEFAULT_CORRECT_PROMPT rewritten: only replace individual wrong
+      characters/terms; no rewriting, no synonyms, no added/removed punctuation,
+      keep original punctuation/case/numbers; output unchanged when unsure
+    - aiCorrect now returns {text, skipped} and rejects (keeps the original):
+      empty replies, explanations/refusals, and edits that are too large
+      (length change >50% or capped character edit distance > max(4, 20% of the
+      text)); reasons are logged and sent to the UI as correctSkipped
+    - Input test: status badge shows "AI 纠错改动过大，已保留原文" / "AI 返回为空…"
+      / "AI 返回了说明…" instead of pretending correction is off; ASR result
+      title tooltip clarifies raw model output and that punctuation comes from
+      the ASR model (SenseVoice / Whisper), not the LLM; correction hint updated
+    - README (en/zh) documents the conservative behavior; 03-ai screenshots
+      recaptured; version 0.10.1
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 17:10:00 +0800
+
 tux-asr (0.10.0-1) unstable; urgency=medium
 
   * feat(input-test): show the ASR result and the corrected result in two boxes
