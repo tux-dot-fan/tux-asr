@@ -32,9 +32,8 @@ const LLM_DIR = GLib.build_filenamev([APP_DATA_DIR, 'llm']);
 const LLM_COMPOSE = GLib.build_filenamev([LLM_DIR, 'docker-compose.yml']);
 const LLM_CONTAINER = 'asr-llm';
 const LLM_IMAGE = 'ghcr.io/ggml-org/llama.cpp:server';
-const LLM_PORT = 8080;
-const LLM_URL = 'http://127.0.0.1:8080/v1';
-const LLM_HEALTH_URL = 'http://127.0.0.1:8080/health';
+const LLM_DEFAULT_PORT = 8080;
+const LLM_INNER_PORT = 8080;
 const LOG_FILE = GLib.build_filenamev([GLib.get_user_cache_dir(), 'asr-app', 'asr-app.log']);
 const DOCKER = GLib.getenv('ASR_DOCKER') || '/usr/bin/docker';
 const RECORDER = GLib.getenv('ASR_RECORDER') || 'pw-record';
@@ -1041,7 +1040,7 @@ function defaultConfig() {
     replacements: [],
     replacementsFuzzy: true,
     vad: { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
-    llm: { model: 'qwen3-0.6b' },
+    llm: { model: 'qwen3-0.6b', port: LLM_DEFAULT_PORT },
     services: [
       {
         id: 'sherpa-asr',
@@ -1075,7 +1074,11 @@ function loadConfig() {
           obj.correct = Object.assign({ enabled: false }, obj.correct || {});
           if (!Array.isArray(obj.replacements)) obj.replacements = [];
           if (typeof obj.replacementsFuzzy !== 'boolean') obj.replacementsFuzzy = true;
-          obj.llm = Object.assign({ model: 'qwen3-0.6b' }, obj.llm || {});
+          obj.llm = Object.assign({ model: 'qwen3-0.6b', port: LLM_DEFAULT_PORT }, obj.llm || {});
+          {
+            const lp = Number(obj.llm.port);
+            obj.llm.port = Number.isInteger(lp) && lp >= 1024 && lp <= 65535 ? lp : LLM_DEFAULT_PORT;
+          }
           for (const s of obj.services) {
             if (!s.model) s.model = 'sense-voice';
           }
@@ -1791,6 +1794,19 @@ function llmModelInstalled(m) {
   return Boolean(m) && fileSize(llmModelPath(m)) >= m.minBytes;
 }
 
+function llmPort() {
+  const p = Number(state.config && state.config.llm && state.config.llm.port);
+  return Number.isInteger(p) && p >= 1024 && p <= 65535 ? p : LLM_DEFAULT_PORT;
+}
+
+function llmUrl() {
+  return `http://127.0.0.1:${llmPort()}/v1`;
+}
+
+function llmHealthUrl() {
+  return `http://127.0.0.1:${llmPort()}/health`;
+}
+
 function ensureLlmCompose() {
   GLib.mkdir_with_parents(LLM_DIR, 0o755);
   const m = currentLlmModel();
@@ -1802,10 +1818,10 @@ function ensureLlmCompose() {
     security_opt:
       - apparmor=unconfined
     ports:
-      - "127.0.0.1:${LLM_PORT}:8080"
+      - "127.0.0.1:${llmPort()}:${LLM_INNER_PORT}"
     volumes:
       - "${LLM_DIR}:/models:ro"
-    command: ["-m", "/models/${m.file}", "--host", "0.0.0.0", "--port", "8080", "-c", "8192", "-t", "6", "-ngl", "0", "--alias", "${m.id}"]
+    command: ["-m", "/models/${m.file}", "--host", "0.0.0.0", "--port", "${LLM_INNER_PORT}", "-c", "8192", "-t", "6", "-ngl", "0", "--alias", "${m.id}"]
 `;
   GLib.file_set_contents(LLM_COMPOSE, yaml);
   return LLM_COMPOSE;
@@ -1907,7 +1923,7 @@ async function llmStart() {
       status = st.exitCode === 0 ? st.stdout.trim() : '';
       if (status === 'exited' || status === 'dead') break;
       if (status === 'running') {
-        const h = await runCommand(['curl', '-s', '--max-time', '2', LLM_HEALTH_URL]);
+        const h = await runCommand(['curl', '-s', '--max-time', '2', llmHealthUrl()]);
         const hj = h.exitCode === 0 ? parseJson(h.stdout) : null;
         if (hj && hj.status === 'ok') {
           healthy = true;
@@ -1941,6 +1957,66 @@ async function llmStop() {
   if (r.exitCode === 0) sendToUI({ type: 'toast', text: '本地 LLM 已停止' });
   else sendToUI({ type: 'toast', text: '停止失败：' + lastLine(r.stderr || r.stdout) });
   await refreshStats();
+}
+
+async function llmSetPort(rawPort) {
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    sendToUI({ type: 'toast', text: '端口无效，请输入 1024–65535 之间的数字' });
+    return;
+  }
+  const oldPort = llmPort();
+  if (port === oldPort) {
+    sendToUI({ type: 'toast', text: `端口未变化（${port}）` });
+    return;
+  }
+  const conflict = (state.config.services || []).find(s => Number(s.port) === port);
+  if (conflict) {
+    sendToUI({ type: 'toast', text: `端口 ${port} 已被 ASR 服务「${conflict.name}」使用` });
+    return;
+  }
+  const ss = await runCommand(['ss', '-ltnH', `sport = :${port}`]);
+  if (ss.exitCode === 0 && ss.stdout.trim()) {
+    sendToUI({ type: 'toast', text: `端口 ${port} 已被占用，请换一个端口` });
+    return;
+  }
+  state.config.llm = state.config.llm || { model: 'qwen3-0.6b' };
+  state.config.llm.port = port;
+  saveConfig();
+  // 如果 AI 接口正指向旧端口的本地 LLM，同步改到新端口
+  const ai = state.ai || loadAiConfig();
+  const oldUrl = `http://127.0.0.1:${oldPort}/v1`;
+  if (ai && String(ai.base_url || '').replace(/\/+$/, '') === oldUrl) {
+    ai.base_url = `http://127.0.0.1:${port}/v1`;
+    state.ai = ai;
+    saveAiConfig(ai);
+  }
+  ensureLlmCompose();
+  state.busy.add('llm:env');
+  sendBusy();
+  try {
+    const st = await runCommand([DOCKER, 'inspect', '-f', '{{.State.Status}}', LLM_CONTAINER]);
+    if (st.exitCode === 0) {
+      llmLog(`本地 LLM 端口改为 ${port}，重建容器…`);
+      const r = await runCommandStream([DOCKER, 'compose', '-f', LLM_COMPOSE, 'up', '-d', '--force-recreate'], llmStreamOnLine);
+      if (r.exitCode !== 0) throw new Error(`重建容器失败（退出码 ${r.exitCode}），请查看日志`);
+      llmLog(`已保存端口 ${port}，容器已重建`);
+      sendToUI({ type: 'toast', text: `已保存端口 ${port}，容器已重建` });
+    } else {
+      sendToUI({ type: 'toast', text: `已保存端口 ${port}（容器尚未创建，下次启动生效）` });
+    }
+  } catch (e) {
+    llmLog('保存端口失败：' + (e.message || e));
+    sendToUI({ type: 'toast', text: '保存端口失败：' + (e.message || e) });
+  } finally {
+    state.busy.delete('llm:env');
+    sendBusy();
+    await refreshStats();
+  }
 }
 
 async function llmSelectModel(id) {
@@ -2041,7 +2117,7 @@ async function llmDeleteModel(id) {
 function llmApplyToAi() {
   const m = currentLlmModel();
   const ai = state.ai || loadAiConfig();
-  ai.base_url = LLM_URL;
+  ai.base_url = llmUrl();
   ai.model = m.id;
   state.ai = ai;
   saveAiConfig(ai);
@@ -2302,15 +2378,15 @@ async function refreshStats() {
     const llmModel = currentLlmModel();
     const llmSt = containerStates[LLM_CONTAINER] || 'missing';
     const llmHealth = llmSt === 'running'
-      ? await runCommand(['curl', '-s', '--max-time', '2', LLM_HEALTH_URL])
+      ? await runCommand(['curl', '-s', '--max-time', '2', llmHealthUrl()])
       : null;
     const llmHealthJson = llmHealth && llmHealth.exitCode === 0 ? parseJson(llmHealth.stdout) : null;
     const llmHealthy = Boolean(llmHealthJson && llmHealthJson.status === 'ok');
     const llm = {
       container: LLM_CONTAINER,
       image: LLM_IMAGE,
-      url: LLM_URL,
-      port: LLM_PORT,
+      url: llmUrl(),
+      port: llmPort(),
       containerState: llmSt,
       running: llmSt === 'running',
       healthy: llmHealthy,
@@ -3576,6 +3652,9 @@ function handleMessage(raw, view) {
       break;
     case 'llm:start':
       llmStart().catch(logErr);
+      break;
+    case 'llm:set-port':
+      llmSetPort(msg.port).catch(logErr);
       break;
     case 'llm:stop':
       llmStop().catch(logErr);

@@ -1116,3 +1116,19 @@ textarea.ai-prompt {
   margin: 6px 0 0;
 }
 
+
+.port-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.port-row input[type="number"] {
+  width: 108px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+

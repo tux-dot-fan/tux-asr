@@ -289,6 +289,12 @@
             <div class="stat"><span class="stat-label">当前模型</span><span class="stat-value" id="llm-current-model">—</span></div>
             <div class="stat"><span class="stat-label">接口地址</span><span class="stat-value" id="llm-url">—</span></div>
           </div>
+          <div class="port-row">
+            <label for="llm-port-input" class="stat-label">端口</label>
+            <input id="llm-port-input" type="number" min="1024" max="65535" step="1" inputmode="numeric" aria-label="本地 LLM 端口">
+            <button id="btn-llm-save-port" class="btn ghost">保存端口</button>
+            <span class="hint" id="llm-port-hint" style="margin:0">容器内固定 8080，这里改的是本机监听端口；保存后会重建容器（如已安装）</span>
+          </div>
           <div class="btn-row" style="margin-top:12px">
             <button id="btn-llm-use-ai" class="btn ghost">设为 AI 接口</button>
           </div>

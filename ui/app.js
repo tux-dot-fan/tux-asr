@@ -82,6 +82,8 @@ const els = {
   llmState: $('llm-state'),
   llmCurrentModel: $('llm-current-model'),
   llmUrl: $('llm-url'),
+  llmPortInput: $('llm-port-input'),
+  btnLlmSavePort: $('btn-llm-save-port'),
   llmHint: $('llm-hint'),
   btnLlmStart: $('btn-llm-start'),
   btnLlmStop: $('btn-llm-stop'),
@@ -865,6 +867,11 @@ function updateLlmUI() {
   els.btnLlmInstall.textContent = busy ? t('处理中…') : t('安装环境');
   els.llmUrl.textContent = llm.url;
   els.llmCurrentModel.textContent = llm.modelName;
+  if (els.llmPortInput && document.activeElement !== els.llmPortInput) {
+    const portStr = String(llm.port || 8080);
+    if (els.llmPortInput.value !== portStr) els.llmPortInput.value = portStr;
+  }
+  els.btnLlmSavePort.disabled = busy;
   if (llm.running && llm.healthy) {
     els.llmState.textContent = t('运行中');
     els.llmState.style.color = 'var(--ok)';
@@ -1486,6 +1493,19 @@ els.btnLlmUninstall.addEventListener('click', () => {
 
 els.btnLlmUseAi.addEventListener('click', () => {
   native('llm:use-for-ai');
+});
+
+els.btnLlmSavePort.addEventListener('click', () => {
+  const port = Number(els.llmPortInput.value);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    toast(t('端口无效，请输入 1024–65535 之间的数字'));
+    return;
+  }
+  native('llm:set-port', { port });
+});
+
+els.llmPortInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') els.btnLlmSavePort.click();
 });
 
 els.btnRecord.addEventListener('click', () => {

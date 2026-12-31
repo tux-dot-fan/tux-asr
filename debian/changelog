@@ -1,3 +1,18 @@
+tux-asr (0.9.0-1) unstable; urgency=medium
+
+  * feat(local-llm): editable host port for the local LLM container
+    - new config field llm.port (default 8080, validated 1024-65535 on load);
+      compose mapping is 127.0.0.1:<port>:8080 and the server still listens on
+      8080 inside the container; LLM URL / health URL follow the configured port
+    - AI correction page: Port field + "保存端口" button (Enter works too) with a
+      hint; llm:set-port rejects invalid numbers, ports used by an ASR service,
+      and ports already listening on the host (checked with ss)
+    - saving rewrites the compose file and recreates the container when it
+      exists; if the AI endpoint points at the old local URL it is updated to
+      the new port; zh/en i18n; 03-ai screenshots recaptured; version 0.9.0
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 16:00:00 +0800
+
 tux-asr (0.8.1-1) unstable; urgency=medium
 
   * fix(local-llm): starting the local LLM failed when the container did not
