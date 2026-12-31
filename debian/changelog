@@ -1,3 +1,22 @@
+tux-asr (1.1.0-1) unstable; urgency=medium
+
+  * feat(inject): optional IBus commit through tux-im (protocol v1)
+    - new injection backend: config inject.method = auto | ibus | clipboard
+      (default auto), selectable in the Shortcut / Overlay panel
+    - session D-Bus client: Gio.bus_watch_name caches org.tuxdotfan.TuxIm
+      presence (no process wake-up); at commit time GetStatus (200 ms) checks
+      api_version >= 1, enabled and has_focus, then CommitText (500 ms) sends
+      the final text via IBus; clipboard is not touched on success
+    - fallback: tux-im absent / not ready / old API / timeout / false return
+      falls back to wl-copy + ydotool (auto), or clipboard-only with a notice
+      (ibus); every path and fallback reason is logged; no dependency on the
+      tux-im package, no version lock
+    - Shortcut / Overlay panel: text injection method selector + live hint
+      (tux-im online / offline); zh/en i18n; README (en/zh) documents protocol
+      and fallback matrix; 04-shortcut screenshots recaptured; version 1.1.0
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 20:00:00 +0800
+
 tux-asr (1.0.0-1) unstable; urgency=medium
 
   * 1.0.0 — first stable release

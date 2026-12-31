@@ -76,6 +76,8 @@ const els = {
   btnShortcutInstall: $('btn-shortcut-install'),
   btnShortcutRemove: $('btn-shortcut-remove'),
   injectRestore: $('inject-restore-clipboard'),
+  injectMethod: $('inject-method'),
+  injectMethodHint: $('inject-method-hint'),
   autostart: $('autostart-enabled'),
   correctEnabled: $('correct-enabled'),
   shortcutStatus: $('shortcut-status'),
@@ -1254,6 +1256,26 @@ function onStats(msg) {
   if (msg.inject && document.activeElement !== els.injectRestore) {
     els.injectRestore.checked = msg.inject.restoreClipboard !== false;
   }
+  if (msg.inject) {
+    const method = ['auto', 'ibus', 'clipboard'].includes(msg.inject.method) ? msg.inject.method : 'auto';
+    if (els.injectMethod && document.activeElement !== els.injectMethod) els.injectMethod.value = method;
+    if (els.injectMethodHint) {
+      const present = Boolean(msg.inject.tuximPresent);
+      let hint;
+      if (method === 'clipboard') {
+        hint = t('使用 wl-copy 写入剪贴板后由 ydotool 发送 Ctrl+V（原方式）。');
+      } else if (method === 'ibus') {
+        hint = present
+          ? t('tux-im 在线：仅通过 IBus 提交；没有焦点输入框或 tux-im 未激活时只复制到剪贴板，不用 ydotool。')
+          : t('未检测到 tux-im（D-Bus 服务不在线）：会复制到剪贴板并提示，不会使用 ydotool。');
+      } else if (present) {
+        hint = t('tux-im 在线：tux-im 激活且有焦点输入框时直接通过 IBus 提交，不覆盖剪贴板；否则自动回退到剪贴板 + ydotool。');
+      } else {
+        hint = t('未检测到 tux-im（D-Bus 服务不在线）：会自动回退到剪贴板 + ydotool；启用 tux-im 后无需配置即可走 IBus 提交。');
+      }
+      els.injectMethodHint.textContent = hint;
+    }
+  }
   if (msg.autostart && document.activeElement !== els.autostart) {
     els.autostart.checked = Boolean(msg.autostart.enabled);
   }
@@ -1576,6 +1598,10 @@ els.btnShortcutRemove.addEventListener('click', () => {
 
 els.injectRestore.addEventListener('change', () => {
   native('inject:set', { restoreClipboard: els.injectRestore.checked });
+});
+
+els.injectMethod.addEventListener('change', () => {
+  native('inject:set', { method: els.injectMethod.value });
 });
 
 els.autostart.addEventListener('change', () => {

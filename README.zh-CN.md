@@ -21,7 +21,7 @@
 
 ## 为什么用它
 
-- 🎙 **不用切窗口**：在任何应用里按 `<Super><Alt>a` 弹出浮窗说话，识别完自动写回光标处（写入剪贴板 + `ydotool` 发 Ctrl+V），再按一次快捷键关闭浮窗。
+- 🎙 **不用切窗口**：在任何应用里按 `<Super><Alt>a` 弹出浮窗说话，识别完自动写回光标处（有 tux-im 时优先通过 IBus 直接提交，否则写入剪贴板 + `ydotool` 发 Ctrl+V），再按一次快捷键关闭浮窗。
 - ⚡ **普通 CPU 就能轻松跑**：模型都是 int8 量化版，默认 4 线程（`SHERPA_THREADS`），**不需要显卡 / CUDA**，一个几百 MB 的小容器即可，老笔记本也流畅。
 - 🔒 **完全本地**：识别、模型、AI 总结都跑在本机 Docker 容器里，断网可用，语音不出门。
 - 🧠 **模型随你换**：SenseVoiceSmall（多语种、带标点）、Paraformer-zh（最快）、Whisper small、Zipformer zh（解码期热词），勾选即切换，服务自动重启。
@@ -169,10 +169,20 @@
 ### 快捷键 / Overlay
 - 在 GNOME 自定义快捷键中注册一条命令（`gsettings`，默认 `<Super><Alt>a`），命令为 `overlay-toggle.sh`
 - 按快捷键：显示无边框浮窗（不可聚焦、页面拦截键盘），自动开始录音并显示识别结果；
-  再按一次（或点 ✕）：停止录音 → 最终转写 → 隐藏浮窗 → `wl-copy` 写剪贴板 → `ydotool` 发 Ctrl+V 注入之前的输入框
-- `ydotool` 不可用时退化为「已复制到剪贴板，请按 Ctrl+V」并弹通知
+  再按一次（或点 ✕）：停止录音 → 最终转写 → 隐藏浮窗 → 注入最终文本（见下方「文本注入与 tux-im 集成」）
+- `ydotool`（且没有 tux-im）不可用时退化为「已复制到剪贴板，请按 Ctrl+V」并弹通知
 - 应用没在运行时按快捷键会启动应用（`ASR_START_OVERLAY=1`）：冷启动会先探测 `/health` 并**先开始录音再画浮窗**，开头那几秒不会丢
 - 浮窗有**取消**按钮（丢弃本次录音/转写，不注入任何文本）和 ✕（关闭并注入）；注入后约 0.6 秒自动还回你原来的剪贴板（本面板可关，配置项 `inject.restoreClipboard`）
+
+#### 文本注入与 tux-im 集成（可选）
+
+`inject.method`（配置项在 `services.json`，也可在「快捷键 / Overlay」面板里选）控制最终文本怎么进焦点输入框：
+
+- `auto`（默认）：如果 **tux-im** 在运行、是当前激活的 IBus 引擎且有获得焦点的输入上下文，就直接通过 IBus 提交（`org.tuxdotfan.TuxIm.v1` → `CommitText`），不碰剪贴板、不用模拟 Ctrl+V；其他任何情况都回退旧路径（`wl-copy` + `ydotool` 发 Ctrl+V，并恢复原剪贴板）。
+- `ibus`：只尝试 tux-im；失败时只复制到剪贴板并提示，不调用 `ydotool`。
+- `clipboard`：只走旧的 `wl-copy` + `ydotool` 路径。
+
+完整协议见 [`docs/tux-im-protocol-v1.md`](docs/tux-im-protocol-v1.md)。协议 v1（session D-Bus）：服务名 `org.tuxdotfan.TuxIm`，对象 `/org/tuxdotfan/TuxIm`，接口 `org.tuxdotfan.TuxIm.v1`，方法 `GetStatus() -> a{sv}`（`api_version`、`enabled`、`has_focus`、`engine`、`capabilities`）和 `CommitText(s) -> b`。tux-asr 用 `Gio.bus_watch_name` 监听服务名（不唤醒进程），提交时调 `GetStatus`（超时 200ms）和 `CommitText`（超时 500ms）。两个项目互不依赖：tux-im 不在、版本旧或返回 false 时 tux-asr 静默回退；tux-im 也不依赖 tux-asr。日志会记录实际走的路径（`injected via tux-im (IBus)` 或回退原因）。
 - 关闭主窗口只是隐藏：应用继续在后台运行，快捷键照常可用；侧栏的**退出**才会真正退出
 - **开机自动启动**开关会写入 `~/.config/autostart/local.asrapp.Asr.desktop`，以 `--hidden` 启动（登录后不弹窗，快捷键立即生效）
 
@@ -222,16 +232,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.0.0-1_all.deb
+sudo apt install ./tux-asr_1.1.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.0.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.1.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.0.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.1.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-1.0.0.tar.gz && cd tux-asr-1.0.0 && ./launch.sh
+tar -xzf tux-asr-1.1.0.tar.gz && cd tux-asr-1.1.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -239,14 +249,14 @@ tar -xzf tux-asr-1.0.0.tar.gz && cd tux-asr-1.0.0 && ./launch.sh
 **运行中直接升级也是安全的，不需要手动重启**：维护脚本（deb `postinst`、rpm `%post`、pacman `post_install`/`post_upgrade`）会先停掉还在跑旧代码的实例，再以 `--hidden` 后台启动新版本（`systemd-run --user`），全局快捷键保持可用。卸载时（`prerm` / `%preun` / `pre_remove`）也会停掉后台进程。如果后台重启起不来（没有 systemd 用户会话），脚本会打印提示：从菜单启动一次即可。
 
 - **Depends**：`gjs`（≥ 1.72）、GTK 4、WebKitGTK 6.0、libadwaita（≥ 1.4）、`pw-record`、`wl-copy`、`curl`、`notify-send`，包管理器会自动装。
-- **Recommends**：Docker（跑识别引擎和本地 LLM）和 `ydotool`（Ctrl+V 注入）。apt / dnf 默认会装 Recommends；没有 Docker 时界面仍能启动，但识别服务跑不起来（点「安装环境」会在日志里报找不到 `/usr/bin/docker`），需要自己装：`sudo apt install docker.io`（Fedora：`sudo dnf install moby-engine`），并让当前用户能访问 daemon：`sudo usermod -aG docker $USER` 后重新登录（或确保 `docker info` 不用 sudo 能通）。缺 `ydotool` 则退化为只写剪贴板。
+- **Recommends**：Docker（跑识别引擎和本地 LLM）和 `ydotool`（回退用的 Ctrl+V 注入；用 tux-im 时可不装）。apt / dnf 默认会装 Recommends；没有 Docker 时界面仍能启动，但识别服务跑不起来（点「安装环境」会在日志里报找不到 `/usr/bin/docker`），需要自己装：`sudo apt install docker.io`（Fedora：`sudo dnf install moby-engine`），并让当前用户能访问 daemon：`sudo usermod -aG docker $USER` 后重新登录（或确保 `docker info` 不用 sudo 能通）。缺 `ydotool` 则退化为只写剪贴板。
 - **最低版本**：Debian 13、Ubuntu 24.04、Fedora 39、当前 Arch。唯一卡点是 `Adw.ToolbarView` 需要 libadwaita 1.4；更老的系统（Debian 12 的 libadwaita 1.2、没有 WebKitGTK 6.0 的 Ubuntu 22.04）不支持。
 - 每次推 `main` 都会构建三种包，并在 `ubuntu:24.04`、`debian:trixie`、`fedora:latest`、`archlinux:latest` 容器里跑真实应用的冒烟测试；哪个发行版漂移了 CI 直接红并按名字报出来。打 `v*` tag 才会把包发到 Release。
 - Docker 镜像和识别模型**不进包**：首次使用时由界面构建镜像、下载模型（纯 CPU，不需要显卡）。
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **174 KB**（`tux-asr_1.0.0-1_all.deb`），`.rpm` 183 KB，Arch 包 173 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **174 KB**（`tux-asr_1.1.0-1_all.deb`），`.rpm` 183 KB，Arch 包 173 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -254,7 +264,7 @@ tar -xzf tux-asr-1.0.0.tar.gz && cd tux-asr-1.0.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.0.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.1.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

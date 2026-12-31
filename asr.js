@@ -51,6 +51,12 @@ const SHORTCUT_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keyb
 const SHORTCUT_KEY_SCHEMA = `org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:${SHORTCUT_PATH}`;
 const DEFAULT_BINDING = '<Super><Alt>a';
 const AI_CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'ai.json']);
+const TUXIM_BUS_NAME = 'org.tuxdotfan.TuxIm';
+const TUXIM_OBJECT_PATH = '/org/tuxdotfan/TuxIm';
+const TUXIM_IFACE = 'org.tuxdotfan.TuxIm.v1';
+const TUXIM_STATUS_TIMEOUT_MS = 200;
+const TUXIM_COMMIT_TIMEOUT_MS = 500;
+const INJECT_METHODS = ['auto', 'ibus', 'clipboard'];
 const AUTOSTART_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'autostart']);
 const AUTOSTART_FILE = GLib.build_filenamev([AUTOSTART_DIR, 'local.asrapp.Asr.desktop']);
 const HISTORY_FILE = GLib.build_filenamev([APP_DATA_DIR, 'history.jsonl']);
@@ -1122,7 +1128,7 @@ function defaultConfig() {
   return {
     active: 'sherpa-asr',
     shortcut: { binding: DEFAULT_BINDING },
-    inject: { restoreClipboard: true },
+    inject: { restoreClipboard: true, method: 'auto' },
     correct: { enabled: false },
     replacements: [],
     replacementsFuzzy: true,
@@ -1157,7 +1163,8 @@ function loadConfig() {
             { threshold: 0.5, min_silence_duration: 0.4, min_speech_duration: 0.25, max_speech_duration: 20, auto_gain: false },
             obj.vad || {}
           );
-          obj.inject = Object.assign({ restoreClipboard: true }, obj.inject || {});
+          obj.inject = Object.assign({ restoreClipboard: true, method: 'auto' }, obj.inject || {});
+          if (!INJECT_METHODS.includes(obj.inject.method)) obj.inject.method = 'auto';
           obj.correct = Object.assign({ enabled: false }, obj.correct || {});
           if (!Array.isArray(obj.replacements)) obj.replacements = [];
           if (typeof obj.replacementsFuzzy !== 'boolean') obj.replacementsFuzzy = true;
@@ -2247,6 +2254,10 @@ const state = {
   pluginFetching: false,
   pluginHooks: {},
   pluginInited: false,
+  tuximBusConn: null,
+  tuximPresent: false,
+  tuximWatch: 0,
+  tuximWatchInit: false,
 };
 
 /* ------------------------------ WebKit 桥接 ------------------------------ */
@@ -2541,7 +2552,7 @@ async function refreshStats() {
         };
       })(),
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
-      inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
+      inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false, method: injectMethod(), tuximPresent: Boolean(state.tuximPresent) },
       correct: { enabled: Boolean(cfg.correct && cfg.correct.enabled) },
       autostart: { enabled: autostartEnabled() },
       history: historyForUI(),
@@ -3596,13 +3607,148 @@ function hideOverlay() {
   }
 }
 
+/* ------------------------------ tux-im D-Bus 注入（协议 v1） ------------------------------ */
+
+function injectMethod() {
+  const m = state.config && state.config.inject ? state.config.inject.method : 'auto';
+  return INJECT_METHODS.includes(m) ? m : 'auto';
+}
+
+/** 监听 tux-im 的 session bus 名字，缓存是否在线；提交时不再重复查名字。 */
+function initTuxImWatch() {
+  if (state.tuximWatchInit) return;
+  state.tuximWatchInit = true;
+  try {
+    const conn = Gio.bus_get_sync(Gio.BusType.SESSION, null);
+    state.tuximBusConn = conn;
+    state.tuximWatch = Gio.bus_watch_name_on_connection(
+      conn,
+      TUXIM_BUS_NAME,
+      Gio.BusNameWatcherFlags.NONE,
+      () => {
+        state.tuximPresent = true;
+        writeLog('tux-im D-Bus name appeared');
+      },
+      () => {
+        state.tuximPresent = false;
+        writeLog('tux-im D-Bus name vanished');
+      }
+    );
+  } catch (e) {
+    state.tuximBusConn = null;
+    writeLog('tux-im watch init failed: ' + (e.message || e));
+  }
+}
+
+function tuximCall(method, params, replyType, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const conn = state.tuximBusConn;
+    if (!conn) {
+      reject(new Error('no session bus connection'));
+      return;
+    }
+    conn.call(
+      TUXIM_BUS_NAME,
+      TUXIM_OBJECT_PATH,
+      TUXIM_IFACE,
+      method,
+      params,
+      new GLib.VariantType(replyType),
+      Gio.DBusCallFlags.NONE,
+      timeoutMs,
+      null,
+      (c, res) => {
+        try {
+          resolve(c.call_finish(res));
+        } catch (e) {
+          reject(e);
+        }
+      }
+    );
+  });
+}
+
+function unwrapVariantValue(v) {
+  try {
+    if (v && typeof v.deep_unpack === 'function') return v.deep_unpack();
+  } catch (e) {
+    /* ignore */
+  }
+  return v;
+}
+
+async function tuximGetStatus() {
+  try {
+    const reply = await tuximCall('GetStatus', new GLib.Variant('()', []), '(a{sv})', TUXIM_STATUS_TIMEOUT_MS);
+    const dict = reply.deep_unpack()[0] || {};
+    const apiVersion = Number(unwrapVariantValue(dict.api_version) ?? 0);
+    const caps = unwrapVariantValue(dict.capabilities);
+    return {
+      apiVersion,
+      enabled: Boolean(unwrapVariantValue(dict.enabled)),
+      hasFocus: Boolean(unwrapVariantValue(dict.has_focus)),
+      engine: String(unwrapVariantValue(dict.engine) || ''),
+      capabilities: Array.isArray(caps) ? caps : [],
+    };
+  } catch (e) {
+    writeLog(`tux-im GetStatus failed: ${e.message || e}`);
+    return null;
+  }
+}
+
+async function tuximCommitText(text) {
+  try {
+    const reply = await tuximCall('CommitText', new GLib.Variant('(s)', [text]), '(b)', TUXIM_COMMIT_TIMEOUT_MS);
+    return Boolean(reply.deep_unpack()[0]);
+  } catch (e) {
+    writeLog(`tux-im CommitText failed: ${e.message || e}`);
+    return false;
+  }
+}
+
+async function tryTuxImCommit(text) {
+  if (!text) return false;
+  if (!state.tuximPresent) {
+    writeLog('tux-im not present -> fallback');
+    return false;
+  }
+  const status = await tuximGetStatus();
+  if (!status) {
+    writeLog('tux-im GetStatus unavailable -> fallback');
+    return false;
+  }
+  if (status.apiVersion < 1) {
+    writeLog(`tux-im api_version ${status.apiVersion} incompatible -> fallback`);
+    return false;
+  }
+  if (!status.enabled || !status.hasFocus) {
+    writeLog(`tux-im not ready (enabled=${status.enabled} has_focus=${status.hasFocus}) -> fallback`);
+    return false;
+  }
+  const ok = await tuximCommitText(text);
+  writeLog(`tux-im CommitText -> ${ok}`);
+  return ok;
+}
+
 async function injectText(text) {
-  writeLog(`injectText len=${text.length} disableInject=${DISABLE_INJECT}`);
+  if (!text) return;
+  const method = injectMethod();
+  writeLog(`injectText len=${text.length} method=${method} disableInject=${DISABLE_INJECT} tuximPresent=${Boolean(state.tuximPresent)}`);
+  if (method !== 'clipboard' && !DISABLE_INJECT) {
+    if (await tryTuxImCommit(text)) {
+      writeLog('injected via tux-im (IBus)');
+      return;
+    }
+  }
   const restoreClipboard = !state.config?.inject || state.config.inject.restoreClipboard !== false;
   const previousClipboard = restoreClipboard ? await getClipboardText() : null;
   await setClipboard(text);
   if (DISABLE_INJECT) {
     notify('ASR 语音输入法', '已复制到剪贴板（注入已禁用）');
+    return;
+  }
+  if (method === 'ibus') {
+    notify('ASR 语音输入法', 'tux-im 不可用，已复制到剪贴板');
     return;
   }
   // 给窗口管理器一点时间把焦点还给之前的窗口
@@ -3703,15 +3849,27 @@ function saveReplacements(text) {
 
 async function setInjectOptions(msg) {
   if (!state.config) return;
-  state.config.inject = Object.assign({ restoreClipboard: true }, state.config.inject || {});
+  state.config.inject = Object.assign({ restoreClipboard: true, method: 'auto' }, state.config.inject || {});
+  let methodChanged = false;
+  if (typeof msg.method === 'string' && INJECT_METHODS.includes(msg.method)) {
+    methodChanged = msg.method !== state.config.inject.method;
+    state.config.inject.method = msg.method;
+  }
   if (typeof msg.restoreClipboard === 'boolean') {
     state.config.inject.restoreClipboard = msg.restoreClipboard;
   }
   saveConfig();
-  sendToUI({
-    type: 'toast',
-    text: state.config.inject.restoreClipboard ? '注入后会恢复原剪贴板内容' : '注入后保留识别文本在剪贴板',
-  });
+  if (methodChanged) {
+    sendToUI({
+      type: 'toast',
+      text: `注入方式已切换为：${state.config.inject.method === 'ibus' ? '仅 tux-im (IBus)' : state.config.inject.method === 'clipboard' ? '剪贴板 + ydotool' : '自动'}`,
+    });
+  } else if (typeof msg.restoreClipboard === 'boolean') {
+    sendToUI({
+      type: 'toast',
+      text: state.config.inject.restoreClipboard ? '注入后会恢复原剪贴板内容' : '注入后保留识别文本在剪贴板',
+    });
+  }
   await refreshStats();
 }
 
@@ -3978,6 +4136,7 @@ app.connect('activate', () => {
     migrateLegacyModels(state.config);
   }
   if (!state.ai) state.ai = loadAiConfig();
+  initTuxImWatch();
   if (state.pluginInited && !state.pluginHooksLoaded) {
     state.pluginHooksLoaded = true;
     preloadPluginHooks().catch(logErr);

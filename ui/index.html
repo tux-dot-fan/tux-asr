@@ -94,7 +94,7 @@
             <h3>文本注入组件 ydotool 未安装</h3>
             <span class="hint" style="margin:0">不影响识别</span>
           </div>
-          <p class="hint">识别结果目前只会复制到剪贴板，需要你手动按 Ctrl+V 粘贴；安装 ydotool 并让 ydotoold 运行后，关闭浮窗即可把文字直接注入当前输入框。</p>
+          <p class="hint">没装 ydotool 时：如果 tux-im 可用仍会通过 IBus 直接提交；否则识别结果只会复制到剪贴板，需要你手动按 Ctrl+V 粘贴。安装 ydotool 并让 ydotoold 运行后可恢复回退注入。</p>
           <pre class="cmd-block" id="dep-ydotool-cmd"></pre>
           <div class="btn-row wrap" style="margin-top:10px">
             <button id="btn-dep-ydotool-fix" class="btn primary">安装 ydotool</button>
@@ -294,7 +294,7 @@
           </div>
         </div>
         <div class="card">
-          <p class="hint">注册一个系统快捷键（GNOME 自定义快捷键）：按下时显示浮窗（录音按钮和识别结果，不抢键盘焦点），再按一次隐藏浮窗并把文本注入到之前的输入框（写入剪贴板后自动 Ctrl+V）。</p>
+          <p class="hint">注册一个系统快捷键（GNOME 自定义快捷键）：按下时显示浮窗（录音按钮和识别结果，不抢键盘焦点），再按一次隐藏浮窗并把文本注入到之前的输入框（优先通过 tux-im / IBus 提交，否则写入剪贴板后自动 Ctrl+V）。</p>
           <div class="shortcut-row">
             <input id="shortcut-binding" type="text" value="&lt;Super&gt;&lt;Alt&gt;a" spellcheck="false">
             <button id="btn-shortcut-install" class="btn primary">注册快捷键</button>
@@ -309,6 +309,15 @@
             <input id="inject-restore-clipboard" type="checkbox" checked>
             <span>注入后恢复原剪贴板内容（否则识别文本留在剪贴板里）</span>
           </label>
+          <label class="field" style="margin-top:12px">
+            <span>文本注入方式</span>
+            <select id="inject-method" class="select">
+              <option value="auto">自动：优先 tux-im (IBus)，不可用时回退剪贴板 + ydotool</option>
+              <option value="ibus">仅 tux-im (IBus)，失败时只复制到剪贴板</option>
+              <option value="clipboard">剪贴板 + ydotool（原方式）</option>
+            </select>
+          </label>
+          <p class="hint" id="inject-method-hint">—</p>
         </div>
       </section>
 

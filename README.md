@@ -23,7 +23,7 @@
 
 ## Why use it
 
-- 🎙 **No window switching**: hit `<Super><Alt>a` in any app, talk into the floating window, and the text lands back at your cursor (written to the clipboard + Ctrl+V sent via `ydotool`). Press the shortcut again to close the window.
+- 🎙 **No window switching**: hit `<Super><Alt>a` in any app, talk into the floating window, and the text lands back at your cursor (prefers committing through **tux-im** over IBus when available, otherwise clipboard + Ctrl+V via `ydotool`). Press the shortcut again to close the window.
 - ⚡ **Runs comfortably on a plain CPU**: all models are int8-quantized and use 4 threads by default (`SHERPA_THREADS`) — **no GPU, no CUDA**. The whole engine is one small Docker container a few hundred MB in size, so an ordinary laptop handles it fine.
 - 🔒 **Fully local**: recognition, models and AI summaries all run in a local Docker container. Works without network; your voice never leaves the machine.
 - 🧠 **Swap models freely**: SenseVoiceSmall (multilingual, punctuated), Paraformer-zh (fastest), Whisper small, Zipformer zh (decoding-time hotwords) — pick one with a radio button and the service restarts automatically.
@@ -167,10 +167,20 @@ The **AI correction** page merges the OpenAI-compatible endpoint settings, the s
 
 ### Shortcut / Overlay
 - Registers a command in GNOME custom shortcuts (`gsettings`, default `<Super><Alt>a`) running `overlay-toggle.sh`
-- On key press: show a borderless overlay (unfocusable, page swallows keys), start recording and show the transcript; press again (or click ✕): stop → final transcription → hide overlay → `wl-copy` to clipboard → `ydotool` sends Ctrl+V to inject into the previous field
-- Without `ydotool` it degrades to "Copied to clipboard, press Ctrl+V" plus a notification
+- On key press: show a borderless overlay (unfocusable, page swallows keys), start recording and show the transcript; press again (or click ✕): stop → final transcription → hide overlay → inject the final text (see "Text injection & tux-im" below)
+- Without `ydotool` (and without tux-im) it degrades to "Copied to clipboard, press Ctrl+V" plus a notification
 - Pressing the shortcut when the app is not running launches it (`ASR_START_OVERLAY=1`): the cold-start path probes `/health` and starts recording **before** the overlay is drawn, so the first words are not lost
 - The overlay has **Cancel** (discard the recording/transcript, inject nothing) next to ✕ (close and inject); after injecting, the previous clipboard content is restored about 0.6 s later (toggle in this panel, `inject.restoreClipboard`)
+
+#### Text injection & tux-im integration (optional)
+
+`inject.method` (config `services.json`, also selectable in the Shortcut / Overlay panel) controls how the final text reaches the focused field:
+
+- `auto` (default): if **tux-im** is running, active as the current IBus engine and has a focused input context, the text is committed directly through IBus (`org.tuxdotfan.TuxIm.v1` → `CommitText`), so the clipboard is not touched and no synthetic Ctrl+V is needed. In every other case it falls back to the legacy path (`wl-copy` + `ydotool` Ctrl+V, restoring the previous clipboard).
+- `ibus`: only try tux-im; on failure just copy to the clipboard and notify (no `ydotool`).
+- `clipboard`: legacy `wl-copy` + `ydotool` path only.
+
+Full spec: [`docs/tux-im-protocol-v1.md`](docs/tux-im-protocol-v1.md). Protocol v1 (session D-Bus): bus name `org.tuxdotfan.TuxIm`, object `/org/tuxdotfan/TuxIm`, interface `org.tuxdotfan.TuxIm.v1` with `GetStatus() -> a{sv}` (`api_version`, `enabled`, `has_focus`, `engine`, `capabilities`) and `CommitText(s) -> b`. tux-asr watches the bus name via `Gio.bus_watch_name` (no process wake-up), then calls `GetStatus` (200 ms timeout) and `CommitText` (500 ms timeout). Either project works standalone: if tux-im is absent, old or returns false, tux-asr silently falls back; tux-im never depends on tux-asr. Logs record which path was taken (`injected via tux-im (IBus)` or the fallback reason).
 - Closing the main window only hides it: the app stays in the background so the shortcut keeps working. **Quit** in the sidebar exits for real
 - **Start at login** toggle writes `~/.config/autostart/local.asrapp.Asr.desktop`, launching with `--hidden` (no window at login, shortcut ready immediately)
 
@@ -220,16 +230,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.0.0-1_all.deb
+sudo apt install ./tux-asr_1.1.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.0.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.1.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.0.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.1.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-1.0.0.tar.gz && cd tux-asr-1.0.0 && ./launch.sh
+tar -xzf tux-asr-1.1.0.tar.gz && cd tux-asr-1.1.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -237,14 +247,14 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 **Upgrading while it runs is safe and needs no manual restart**: the maintainer scripts (deb `postinst`, rpm `%post`, pacman `post_install`/`post_upgrade`) stop the instance that is still executing the old code and relaunch the new version in the background (`--hidden`, via `systemd-run --user`) so the global shortcut keeps working. Removing the package (`prerm` / `%preun` / `pre_remove`) stops the daemon too. If the background relaunch is not possible (no systemd user session), the script prints a hint to start the app once from the menu.
 
 - **Depends**: `gjs` (≥ 1.72), GTK 4, WebKitGTK 6.0, libadwaita (≥ 1.4), `pw-record`, `wl-copy`, `curl`, `notify-send`. The package manager installs these for you.
-- **Recommends**: Docker (runs the ASR engine and the local LLM) and `ydotool` (injects text with Ctrl+V). apt / dnf install Recommends by default; without Docker the UI still starts but the recognition service cannot run (clicking "Install environment" logs that `/usr/bin/docker` is missing) — install it yourself (`sudo apt install docker.io`, on Fedora `sudo dnf install moby-engine`) and make sure your user can talk to the daemon (`sudo usermod -aG docker $USER`, then log in again; `docker info` must work without sudo). Without `ydotool` the app degrades to clipboard-only copy.
+- **Recommends**: Docker (runs the ASR engine and the local LLM) and `ydotool` (fallback text injection with Ctrl+V; optional if you use tux-im). apt / dnf install Recommends by default; without Docker the UI still starts but the recognition service cannot run (clicking "Install environment" logs that `/usr/bin/docker` is missing) — install it yourself (`sudo apt install docker.io`, on Fedora `sudo dnf install moby-engine`) and make sure your user can talk to the daemon (`sudo usermod -aG docker $USER`, then log in again; `docker info` must work without sudo). Without `ydotool` the app degrades to clipboard-only copy.
 - **Minimum baseline**: Debian 13, Ubuntu 24.04, Fedora 39, current Arch. The single gate is `Adw.ToolbarView` → libadwaita 1.4; older releases such as Debian 12 (libadwaita 1.2) or Ubuntu 22.04 (no WebKitGTK 6.0) are not supported.
 - Every push to `main` builds all packages and smoke-tests the real app on `ubuntu:24.04`, `debian:trixie`, `fedora:latest` and `archlinux:latest`, so a distro that drifts fails CI by name. A `v*` tag publishes the packages to this repo's Releases.
 - The Docker image and the ASR models are **not** in the package: the UI builds the image and downloads the model on first use (CPU only, no GPU needed).
 
 ### Why the ~174 KB package is an advantage
 
-The `.deb` is **174 KB** (`tux-asr_1.0.0-1_all.deb`), the `.rpm` 183 KB, the Arch package 173 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **174 KB** (`tux-asr_1.1.0-1_all.deb`), the `.rpm` 183 KB, the Arch package 173 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -252,7 +262,7 @@ The `.deb` is **174 KB** (`tux-asr_1.0.0-1_all.deb`), the `.rpm` 183 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_1.0.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_1.1.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
