@@ -62,9 +62,13 @@
 |---|---|
 | ![Dependency guide](docs/screenshots/en/07-deps.png) | ![中文依赖引导](docs/screenshots/07-deps.png) |
 
-| Model plugins dialog (browse & install) | Chinese UI (same dialog) |
+| Model library dialog (browse & download) | Correction model dialog (cloud) |
 |---|---|
-| ![Model plugins dialog](docs/screenshots/en/08-plugins.png) | ![模型插件弹窗](docs/screenshots/08-plugins.png) |
+| ![Model library dialog](docs/screenshots/en/08-plugins.png) | ![Correction models](docs/screenshots/en/09-ai-models.png) |
+
+| Correction models: Local LLM tab (models + runtime) | Chinese UI (model library) |
+|---|---|
+| ![Local LLM tab](docs/screenshots/en/10-ai-local-models.png) | ![模型库弹窗](docs/screenshots/08-plugins.png) |
 
 > Screenshots are UI mock-ups with sample data; real servers, models and numbers depend on your machine.
 
@@ -94,9 +98,8 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 - On distros the app does not recognise (or without `pkexec`) the button is hidden and only the copyable manual command is shown
 
 **Containers**
-- Service list: multiple ASR services (separate port / container / image / directory); click to switch the current service
-- Add service: name + port → creates an instance under `~/.local/share/asr-app/services/<id>` (from `template/`)
-- Start / stop the selected service; refreshed every 2.5 s: state, health check, CPU, memory, model storage, image size, free disk
+- **ASR service** card: one card with a service dropdown (multiple services with their own port / container / image / directory), start / stop / install / uninstall buttons and resource stats; "+ Add service" expands the name + port form → creates an instance under `~/.local/share/asr-app/services/<id>` (from `template/`)
+- Refreshed every 2.5 s: state, health check, CPU, memory, model storage, image size, free disk
 - Install environment: ensure the selected model (and shared VAD) is downloaded → build image → start; build output streams into Logs
 - Uninstall environment: removes container and image; a service you added also loses its instance directory and is dropped from the list (the model library stays, managed on the same ASR engine page)
 - Default service directory: `~/.local/share/asr-app/services/sherpa-asr` (override with `ASR_SERVICE_DIR`)
@@ -105,8 +108,8 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 - Models are **plugins**, not hardcoded: every model is a JSON manifest under [`plugins/`](plugins/README.md) (`plugins/index.json` is the index, `apiVersion: 1`); the app bundles a copy as the offline snapshot and also fetches the same index from GitHub (`raw.githubusercontent.com`, jsDelivr fallback)
 - Each manifest lists type (`sense_voice` / `paraformer` / `whisper` / `transducer`), capabilities (`hotwords`, `punctuation`, …), per-file URL + `sizeBytes` + `minBytes` + `sha256`; downloads verify size and sha256, and re-download when it does not match
 - The online catalog adds optional plugins on top of the bundled ones (`"bundled": false` in `plugins/index.json`): **Whisper tiny / base / medium**, an English **Zipformer en** transducer, and **Qwen3-4B / Qwen3-8B** GGUF for the local LLM. They are only downloaded when you install them; their manifests also live in `plugins/` and are verified with `manifestSha256`
-- Browsing and downloading happen in a dedicated **Model plugins dialog**: the ASR engine page (and the AI correction page for LLM models) only shows a compact card with one status line and a **Browse plugins** button; the dialog has **ASR models / Local LLM** tabs, entry details (version, size, capabilities, API version), a check-for-updates button, and **install / update / uninstall** actions; incompatible entries (`apiVersion != 1`) are greyed with "Needs a newer app"
-- Installed plugins are registered from `~/.local/share/asr-app/plugins/<id>/plugin.json` and appear in the model list with a **Plugin** badge; model files still go into the shared library below
+- The ASR engine page lists **only downloaded models** (radio picks the model for the current service; Delete removes the files of a built-in model, Uninstall plugin removes a plugin + its files); **Browse / download models** opens the **Model library** dialog with **ASR models / Local LLM** tabs that list every option: built-in models not downloaded yet (badge Built-in, button Download), catalog plugins (badge Plugin, Install / Update / Uninstall) and downloaded ones (badge Downloaded, Delete). Downloading never switches the current model automatically; incompatible entries (`apiVersion != 1`) are greyed with "Needs a newer app"
+- Installed plugins are registered from `~/.local/share/asr-app/plugins/<id>/plugin.json` and appear in the installed list / library with a **Plugin** badge; model files still go into the shared library below
 - An optional `plugin.js` (declared in the manifest with URL + sha256, or dropped into the plugin directory) is dynamically imported with GJS `await import(fileUrl)` after checking its `apiVersion`; it may export `env(ctx)` (extra container env), `onInstall(ctx)` and `onUninstall(ctx)`. It runs inside the app without sandboxing — only install sources you trust (schema and hook API: [`plugins/README.md`](plugins/README.md))
 - Bundled model library at `~/.local/share/asr-app/models/`, one subdirectory per model; shared `silero_vad.onnx`
 - Model list (expand to see description, files, size, status):
@@ -150,18 +153,17 @@ The **Input test** page is where you exercise the pipeline from the panel (the s
 ### AI correction — endpoint, summary prompt, transcript correction, local LLM
 
 The **AI correction** page merges the OpenAI-compatible endpoint settings, the summary prompt, the transcript-correction toggle and the local llama.cpp container:
-- Settings page (stored in `~/.config/asr-app/ai.json`, mode 600):
-  - API base URL (OpenAI-compatible, default `https://api.deepseek.com/v1`)
-  - model name (default `deepseek-chat`)
-  - API key (never echoed back after saving; leave empty to keep the current one)
-  - summary prompt (used as the system message)
+- The page has two cards: **Current correction model** (active provider + **Change / manage models** button) and **Correction** (auto-correct toggle + summary prompt + Save). Both correction and AI Summary use the selected model; cloud and local models share one selection (only one can be active)
+- Config lives in `~/.config/asr-app/ai.json` (mode 600): `{ models: [{id, name, base_url, model, api_key}], activeId: "cloud:<id>" | "local:<modelId>", prompt }`. The old flat format `{base_url, api_key, model, prompt}` is migrated automatically into one cloud entry that becomes active
+- **Correction model dialog** (`Change / manage models`):
+  - **Cloud models** tab: keep several OpenAI-compatible configs (name / base URL / model / API key); radio selects the active one immediately; Add / Edit opens an inline form (API key is never echoed back — leave empty to keep the current one); the active model cannot be deleted
+  - **Local models** tab: all local GGUF models (built-in + plugins) with Download / Delete and radio selection, plus a runtime strip: container status, host port (editable, default 8080; container always listens on 8080 inside), Start / Stop / Install environment / Uninstall environment. Saving a port validates 1024–65535 and conflicts, rewrites the compose file and recreates the container; "Download more local models" jumps to the Model library's Local LLM tab
 - Click "AI Summary" on the Input test page: the corrected-result box content is sent as the user message to
   `<API base>/chat/completions` (JSON, `temperature=0.3`), and `choices[0].message.content` is written back into the text box and copied to the clipboard
 - Requests use `curl`; an empty result, non-2xx HTTP status or an `error` field surfaces the failure reason in the UI
 - **Transcript correction** (card in the AI panel): when enabled, every final transcript is sent to the same endpoint with a minimal-fix prompt (only replace individual wrong characters/terms; never rewrite, never swap synonyms, never add or remove punctuation); the dictionary entries are passed as the vocabulary. A reply is discarded and the original kept (status badge explains why) when it contains an explanation/refusal, is empty, or changes the text too much — length change >50% or edit distance > max(4, ~20% of the text). Failures fall back to the uncorrected text. Adds 0.5–2 s when on
-- Local endpoint: run `Qwen3-0.6B` (~378 MB) or `Qwen3-1.7B` (~1.03 GB) through the `llama.cpp` container (`ghcr.io/ggml-org/llama.cpp:server`, `127.0.0.1:8080`) and click "Use as AI endpoint"
-- **Local LLM models are plugins too** (`kind: "llm-model"` in the same `plugins/index.json`, single GGUF file with size + sha256): the GGUF list shows a "Plugin" badge for installed ones, and the **LLM plugins** card below it lists online entries with check-for-updates / install / update / uninstall, exactly like the ASR model plugins; uninstalling refuses while the model is the selected local LLM
-- **Editable local LLM port**: the container always listens on 8080 inside, while the host port (default 8080) is editable in the AI correction page (Port field + Save port). Saving validates 1024–65535, rejects ports already used by an ASR service or listening on the host, regenerates the compose file, recreates the container when installed, and updates the AI endpoint if it was pointing at the old local URL
+- Local models run through the `llama.cpp` container (`ghcr.io/ggml-org/llama.cpp:server`, `http://127.0.0.1:<port>/v1`); selecting a local model as the correction model also makes the container load it (recreated when running) and checks that the model is downloaded and the container is running before calling the endpoint
+- **Local LLM models are plugins too** (`kind: "llm-model"` in the same `plugins/index.json`, single GGUF file with size + sha256): they are listed in the Model library's Local LLM tab and in the Correction model dialog's Local models tab (badge Plugin for installed ones); the active local model cannot be deleted or uninstalled
 
 ### Shortcut / Overlay
 - Registers a command in GNOME custom shortcuts (`gsettings`, default `<Super><Alt>a`) running `overlay-toggle.sh`
@@ -218,16 +220,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.10.1-1_all.deb
+sudo apt install ./tux-asr_0.11.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.10.1-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.11.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.10.1-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.11.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.10.1.tar.gz && cd tux-asr-0.10.1 && ./launch.sh
+tar -xzf tux-asr-0.11.0.tar.gz && cd tux-asr-0.11.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -242,7 +244,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~168 KB package is an advantage
 
-The `.deb` is **168 KB** (`tux-asr_0.10.1-1_all.deb`), the `.rpm` 178 KB, the Arch package 166 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **168 KB** (`tux-asr_0.11.0-1_all.deb`), the `.rpm` 178 KB, the Arch package 166 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -250,7 +252,7 @@ The `.deb` is **168 KB** (`tux-asr_0.10.1-1_all.deb`), the `.rpm` 178 KB, the Ar
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.10.1-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.11.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.

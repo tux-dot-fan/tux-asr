@@ -7,10 +7,10 @@
 
 目录条目用 `"bundled": true/false` 区分两类：
 
-- `bundled: true`（内置）：随安装包一起提供，应用启动即可用，不出现在「模型插件」弹窗里；当前是 5 个 ASR 模型 + 2 个本地 LLM（qwen3-0.6b / 1.7b）。
-- `bundled: false`（目录插件）：只列在在线目录里，用户在弹窗里点「安装」时才下载清单和文件。当前目录里有 whisper-tiny / whisper-base / whisper-medium / zipformer-en（ASR）和 qwen3-4b / qwen3-8b（本地 LLM）。它们的清单也放在 `plugins/` 下，靠 `manifestSha256` 校验。
+- `bundled: true`（内置）：随安装包提供清单，已下载的显示在 ASR 引擎页的「已安装模型」里；未下载的内置模型也可以在「模型库」弹窗里下载；当前是 5 个 ASR 模型 + 2 个本地 LLM（qwen3-0.6b / 1.7b）。
+- `bundled: false`（目录插件）：只列在在线目录里，用户在「模型库」弹窗里点「安装」时才下载清单和文件。当前目录里有 whisper-tiny / whisper-base / whisper-medium / zipformer-en（ASR）和 qwen3-4b / qwen3-8b（本地 LLM）。它们的清单也放在 `plugins/` 下，靠 `manifestSha256` 校验。
 
-内置模型（`sense-voice` / `paraformer-zh` / `paraformer-zh-small` / `whisper-small` / `zipformer-zh`）和目录插件（`whisper-tiny` / `whisper-base` / `whisper-medium` / `zipformer-en` / `qwen3-4b` / `qwen3-8b`）都由 `scripts/gen-plugins.py` 生成。安装包里带一份内置清单，所以断网也能直接用；目录插件只在用户点「安装」时下载。第三方模型只需在 `index.json` 里加一条（`bundled: false`），应用弹窗里就会出现「安装 / 更新 / 卸载」。
+内置模型（`sense-voice` / `paraformer-zh` / `paraformer-zh-small` / `whisper-small` / `zipformer-zh`）和目录插件（`whisper-tiny` / `whisper-base` / `whisper-medium` / `zipformer-en` / `qwen3-4b` / `qwen3-8b`）都由 `scripts/gen-plugins.py` 生成。安装包里带一份内置清单，所以断网也能直接用；目录插件只在用户点「安装」时下载。第三方模型只需在 `index.json` 里加一条（`bundled: false`），「模型库」弹窗里就会出现「安装 / 更新 / 卸载」。
 
 ## 接口版本（`apiVersion`）
 
@@ -109,7 +109,7 @@
 ```
 
 - `files` 必须恰好 1 项，`path` 只能是文件名（下载到 `~/.local/share/asr-app/llm/<path>`）。
-- 应用在「AI 校正」页的 **LLM 插件** 卡片里列出这类条目，可安装 / 更新 / 卸载；模型列表里带「插件」标签。
+- 这类条目在「模型库」弹窗的本地 LLM 标签页、以及「AI 校正 → 更换 / 管理模型 → 本地模型」里列出，可下载 / 删除 / 选为当前校对模型；已装插件带「插件」标签。
 - 本地 LLM 插件目前不支持脚本钩子（`script` 仅对 `asr-model` 生效）。
 
 ## 可选脚本钩子（`plugin.js`）

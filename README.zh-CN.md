@@ -60,9 +60,13 @@
 |---|---|
 | ![依赖引导](docs/screenshots/07-deps.png) | ![Dependency guide](docs/screenshots/en/07-deps.png) |
 
-| 模型插件弹窗（浏览 + 下载） | 英文界面（同款弹窗） |
+| 模型库弹窗（浏览 + 下载） | 校对模型弹窗（云端模型） |
 |---|---|
-| ![模型插件弹窗](docs/screenshots/08-plugins.png) | ![Model plugins dialog](docs/screenshots/en/08-plugins.png) |
+| ![模型库弹窗](docs/screenshots/08-plugins.png) | ![校对模型](docs/screenshots/09-ai-models.png) |
+
+| 校对模型 · 本地模型（模型 + 运行环境） | 英文界面（模型库） |
+|---|---|
+| ![本地模型](docs/screenshots/10-ai-local-models.png) | ![Model library](docs/screenshots/en/08-plugins.png) |
 
 > 截图为界面示意（示例数据），实际显示的服务器、模型与统计数据取决于本机状态。
 
@@ -92,19 +96,18 @@
 - 不认识的发行版（或没有 `pkexec`）会隐藏一键按钮，只保留可复制的命令
 
 **容器**
-- 服务列表：可配置多个 ASR 服务（独立端口 / 容器 / 镜像 / 目录），点选切换当前服务
-- 添加服务：填名称 + 端口 → 在 `~/.local/share/asr-app/services/<id>` 生成实例（模板来自 `template/`）
-- 启动 / 停止选中服务；每 2.5 秒刷新：状态、健康检查、CPU、内存、模型存储、镜像占用、磁盘剩余
+- **ASR 服务** 卡：一张卡里放下拉选择服务（可配置多个 ASR 服务，独立端口 / 容器 / 镜像 / 目录）、启动 / 停止 / 安装环境 / 卸载环境按钮和资源统计；点「＋ 添加服务」展开名称 + 端口表单 → 在 `~/.local/share/asr-app/services/<id>` 生成实例（模板来自 `template/`）
+- 每 2.5 秒刷新：状态、健康检查、CPU、内存、模型存储、镜像占用、磁盘剩余
 - 安装环境：确保选中模型（及共享 VAD）已下载 → 构建镜像 → 启动，构建输出实时显示在日志
 - 卸载环境：删除容器和镜像；添加的服务还会删实例目录并从列表移除（模型库保留，在同一页「ASR 引擎」里管理）
 - 默认服务实例目录 `~/.local/share/asr-app/services/sherpa-asr`（可用 `ASR_SERVICE_DIR` 覆盖）
 
 #### 模型（模型插件）
-- 模型不再是写死在代码里的：每个模型都是 [`plugins/`](plugins/README.zh-CN.md) 下的一份 JSON 清单（`plugins/index.json` 是目录，`apiVersion: 1`）；安装包里带一份离线快照，应用还会从 GitHub 拉同一份目录（`raw.githubusercontent.com`，失败回退 jsDelivr）
+- 模型不再是写死在代码里的：每个模型都是 [`plugins/`](plugins/README.md) 下的一份 JSON 清单（`plugins/index.json` 是目录，`apiVersion: 1`）；安装包里带一份离线快照，应用还会从 GitHub 拉同一份目录（`raw.githubusercontent.com`，失败回退 jsDelivr）
 - 清单写明类型（`sense_voice` / `paraformer` / `whisper` / `transducer`）、能力标注（`hotwords`、`punctuation` 等）、每个文件的 URL + `sizeBytes` + `minBytes` + `sha256`；下载会校验大小与 sha256，不匹配删除重下
 - 在线目录在内置模型之外提供可选插件（`plugins/index.json` 里 `"bundled": false`）：**Whisper tiny / base / medium**、英文 **Zipformer en** transducer、以及本地 LLM 的 **Qwen3-4B / Qwen3-8B** GGUF；只有你点安装时才会下载，清单同样在 `plugins/` 里并用 `manifestSha256` 校验
-- 浏览与下载放在独立的 **模型插件弹窗** 里：ASR 引擎页（以及 AI 校正页的 LLM 模型）只留一张紧凑卡片（一行状态 +「浏览插件」按钮）；弹窗分 **ASR 模型 / 本地 LLM** 两个标签页，列出条目详情（版本、大小、能力、API 版本），带「检查更新」和「安装 / 更新 / 卸载」；API 版本不兼容的条目（`apiVersion != 1`）会灰掉并标注「需要更新应用」
-- 已装插件登记在 `~/.local/share/asr-app/plugins/<id>/plugin.json`，模型列表里带「插件」标签；模型文件仍下载到共享模型库
+- ASR 引擎页只列**已下载的模型**（单选切换当前服务使用的模型；内置模型点「删除」只删文件，插件点「卸载插件」连清单一起删）；「浏览 / 下载模型」打开 **模型库弹窗**，分 **ASR 模型 / 本地 LLM** 两个标签页，列出全部可选项：还没下载的内置模型（标「内置」，按钮「下载」）、目录插件（标「插件」，安装 / 更新 / 卸载）、已下载的（标「已下载」，可删除）。下载完成后不会自动切换当前模型；API 版本不兼容的条目（`apiVersion != 1`）会灰掉并标注「需要更新应用」
+- 已装插件登记在 `~/.local/share/asr-app/plugins/<id>/plugin.json`，在已安装列表 / 模型库里带「插件」标签；模型文件仍下载到共享模型库
 - 可选的 `plugin.js`（清单里声明 URL + sha256，或直接放进插件目录）会按 `apiVersion` 校验后用 GJS 的 `await import(fileUrl)` 动态加载，可导出 `env(ctx)`（额外容器环境变量）、`onInstall(ctx)`、`onUninstall(ctx)`；脚本在应用内运行、没有沙箱——只装你信任的来源（格式与钩子 API 见 [`plugins/README.md`](plugins/README.md)）
 - 模型库目录 `~/.local/share/asr-app/models/`，每个模型一个子目录；共享 `silero_vad.onnx`
 - 模型列表（可展开/收起查看描述、文件、大小、状态）：
@@ -150,19 +153,18 @@
 ### AI 校正 —— 接口、总结提示词、转写纠错、本地 LLM
 
 **AI 校正** 页把 OpenAI 兼容接口设置、总结提示词、转写智能纠错开关和本地 llama.cpp 容器合在了一起：
-- 配置页（保存在 `~/.config/asr-app/ai.json`，权限 600）：
-  - API 地址（OpenAI 兼容，默认 `https://api.deepseek.com/v1`）
-  - 模型名（默认 `deepseek-chat`）
-  - API Key（保存后不在页面回显，留空表示保持不变）
-  - 总结提示词（作为 system 消息）
+- 页面只有两张卡：**当前校对模型**（显示选中的模型 +「更换 / 管理模型」按钮）和 **校对功能**（自动纠错开关 + 总结提示词 + 保存）。纠错和 AI 总结都用选中的模型；云端和本地共用同一个选择，只能勾选一个
+- 配置保存在 `~/.config/asr-app/ai.json`（权限 600）：`{ models: [{id, name, base_url, model, api_key}], activeId: "cloud:<id>" | "local:<modelId>", prompt }`；旧格式 `{base_url, api_key, model, prompt}` 会自动迁移成一条云端模型并设为当前
+- **校对模型弹窗**（「更换 / 管理模型」）：
+  - **云端模型** 标签页：可保存多条 OpenAI 兼容配置（名称 / Base URL / 模型名 / API Key），单选立即切换当前模型；「添加云端模型」/「编辑」展开内联表单（API Key 不回显，留空保持原值）；当前使用的模型不能删除
+  - **本地模型** 标签页：列出全部本地 GGUF 模型（内置 + 插件），可下载 / 删除 / 单选切换；底部是运行环境条：容器状态、本机端口（默认 8080，容器内固定 8080，可改并保存）、启动 / 停止 / 安装环境 / 卸载环境；保存端口会校验 1024–65535 和冲突、重写 compose 并在已安装时重建容器；「下载更多本地模型」跳到模型库的本地 LLM 标签页
 - 在「输入测试」页点击「AI 总结」按钮：把「校正结果」框内容作为 user 消息发送到
   `<API 地址>/chat/completions`（JSON，`temperature=0.3`），把返回的
   `choices[0].message.content` 写入文本框并自动复制到剪贴板，可继续编辑或再次复制
 - 请求用 `curl` 发送，结果为空、HTTP 非 2xx 或返回 `error` 时会在页面提示失败原因
 - **转写智能纠错**（AI 面板里的卡片）：打开后每次最终转写都会按最小修正提示词发给同一接口（只替换个别错字/术语，不改写、不换近义词、不增删标点）；词典词条作为词汇表一起给模型。回复是说明/拒绝、为空、或改动过大（长度变化 >50% 或编辑距离 > max(4, 原文约 20%)）时直接丢弃并保留原文，状态标签会标明原因；失败时同样保留原文。开启后每次多等 0.5–2 秒
-- 本地接口：用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`127.0.0.1:8080`）跑 `Qwen3-0.6B`（约 378 MB）或 `Qwen3-1.7B`（约 1.03 GB），再点「设为 AI 接口」一键切换
-- **本地 LLM 模型同样插件化**（同一份 `plugins/index.json` 里的 `kind: "llm-model"`，单个 GGUF 文件带大小 + sha256）：GGUF 模型列表里已装插件带「插件」标签，下方 **LLM 插件** 卡片列出在线条目，可检查更新 / 安装 / 更新 / 卸载；当前选中的本地 LLM 会被拒绝卸载
-- **本地 LLM 端口可编辑**：容器内始终监听 8080，本机监听端口（默认 8080）可在「AI 校正」页直接改（端口输入框 +「保存端口」）。保存时校验 1024–65535、拒绝已被 ASR 服务或本机其它程序占用的端口，然后重写 compose 文件、在已安装时重建容器；如果 AI 接口正指向旧的本地地址会一并更新
+- 本地模型用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`http://127.0.0.1:<端口>/v1`）运行；把某个本地模型选为校对模型时，容器会切换加载它（运行中会重建）；调用前会检查模型已下载、容器在运行，否则给出明确错误提示
+- **本地 LLM 模型同样插件化**（同一份 `plugins/index.json` 里的 `kind: "llm-model"`，单个 GGUF 文件带大小 + sha256）：在模型库的本地 LLM 标签页和校对模型弹窗的本地模型标签页里列出（已装插件带「插件」标签）；当前选中的本地模型不能删除 / 卸载
 
 ### 快捷键 / Overlay
 - 在 GNOME 自定义快捷键中注册一条命令（`gsettings`，默认 `<Super><Alt>a`），命令为 `overlay-toggle.sh`
@@ -220,16 +222,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.10.1-1_all.deb
+sudo apt install ./tux-asr_0.11.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.10.1-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.11.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.10.1-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.11.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.10.1.tar.gz && cd tux-asr-0.10.1 && ./launch.sh
+tar -xzf tux-asr-0.11.0.tar.gz && cd tux-asr-0.11.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -244,7 +246,7 @@ tar -xzf tux-asr-0.10.1.tar.gz && cd tux-asr-0.10.1 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **168 KB**（`tux-asr_0.10.1-1_all.deb`），`.rpm` 178 KB，Arch 包 166 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **168 KB**（`tux-asr_0.11.0-1_all.deb`），`.rpm` 178 KB，Arch 包 166 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -252,7 +254,7 @@ tar -xzf tux-asr-0.10.1.tar.gz && cd tux-asr-0.10.1 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.10.1-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.11.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

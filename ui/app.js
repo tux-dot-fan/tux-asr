@@ -6,7 +6,9 @@ const els = {
   pill: $('service-pill'),
   pillText: $('service-pill-text'),
   nav: $('nav'),
-  serviceList: $('service-list'),
+  serviceSelect: $('service-select'),
+  btnToggleAddService: $('btn-toggle-add-service'),
+  addServiceRow: $('add-service-row'),
   newNodeName: $('new-service-name'),
   newServicePort: $('new-service-port'),
   btnAddService: $('btn-add-service'),
@@ -35,17 +37,32 @@ const els = {
   btnDepYdotoolFix: $('btn-dep-ydotool-fix'),
   btnDepYdotoolCopy: $('btn-dep-ydotool-copy'),
   depYdotoolNote: $('dep-ydotool-note'),
-  pluginStatus: $('plugin-status'),
-  llmPluginStatus: $('llm-plugin-status'),
-  btnOpenPlugins: $('btn-open-plugins'),
-  btnOpenLlmPlugins: $('btn-open-llm-plugins'),
-  pluginModal: $('plugin-modal'),
-  pluginModalList: $('plugin-modal-list'),
-  pluginModalStatus: $('plugin-modal-status'),
-  pluginModalHint: $('plugin-modal-hint'),
-  btnModalRefresh: $('btn-modal-refresh'),
-  btnModalClose: $('btn-modal-close'),
-  modalTabs: Array.from(document.querySelectorAll('.modal-tab')),
+  btnOpenLibrary: $('btn-open-library'),
+  libraryModal: $('library-modal'),
+  libraryList: $('library-list'),
+  libraryStatus: $('library-status'),
+  libraryHint: $('library-hint'),
+  btnLibraryRefresh: $('btn-library-refresh'),
+  btnLibraryClose: $('btn-library-close'),
+  libraryTabs: Array.from(document.querySelectorAll('[data-library-tab]')),
+  btnOpenAiModels: $('btn-open-ai-models'),
+  aiModelsModal: $('ai-models-modal'),
+  aiModelsList: $('ai-models-list'),
+  aiModelsStatus: $('ai-models-status'),
+  aiModelsHint: $('ai-models-hint'),
+  btnAiModelsClose: $('btn-ai-models-close'),
+  aiTabs: Array.from(document.querySelectorAll('[data-ai-tab]')),
+  cloudForm: $('cloud-form'),
+  cloudFormName: $('cloud-form-name'),
+  cloudFormUrl: $('cloud-form-url'),
+  cloudFormModel: $('cloud-form-model'),
+  cloudFormKey: $('cloud-form-key'),
+  btnCloudFormSave: $('btn-cloud-form-save'),
+  btnCloudFormCancel: $('btn-cloud-form-cancel'),
+  aiActiveModel: $('ai-active-model'),
+  aiActiveHint: $('ai-active-hint'),
+  aiLocalRuntime: $('ai-local-runtime'),
+  installedEmpty: $('installed-empty'),
   modelList: $('model-list'),
   modelsHint: $('models-hint'),
   vadHint: $('vad-hint'),
@@ -76,15 +93,10 @@ const els = {
   btnClear: $('btn-clear'),
   btnCopy: $('btn-copy'),
   btnAiSummarize: $('btn-ai-summarize'),
-  aiBaseUrl: $('ai-base-url'),
-  aiApiKey: $('ai-api-key'),
-  aiModel: $('ai-model'),
   aiPrompt: $('ai-prompt'),
   btnAiSave: $('btn-ai-save'),
   aiStatus: $('ai-status'),
   llmState: $('llm-state'),
-  llmCurrentModel: $('llm-current-model'),
-  llmUrl: $('llm-url'),
   llmPortInput: $('llm-port-input'),
   btnLlmSavePort: $('btn-llm-save-port'),
   llmHint: $('llm-hint'),
@@ -92,8 +104,6 @@ const els = {
   btnLlmStop: $('btn-llm-stop'),
   btnLlmInstall: $('btn-llm-install'),
   btnLlmUninstall: $('btn-llm-uninstall'),
-  btnLlmUseAi: $('btn-llm-use-ai'),
-  llmModelList: $('llm-model-list'),
   historyList: $('history-list'),
   btnHistoryClear: $('btn-history-clear'),
   replacements: $('replacements'),
@@ -122,8 +132,13 @@ const ui = {
   llm: null,
   history: [],
   ai: {},
-  expandedLlm: new Set(),
-  llmSig: '',
+  plugins: null,
+  libraryTab: 'asr-model',
+  librarySig: '',
+  aiTab: 'cloud',
+  aiModelsSig: '',
+  aiPageSig: '',
+  cloudFormEditing: null,
   llmUninstallConfirmUntil: 0,
   llmUninstallTimer: 0,
   busy: new Set(),
@@ -270,83 +285,42 @@ function applyServiceUI() {
 }
 
 function renderServices() {
-  const sig = JSON.stringify(ui.services.map((s) => [s.id, s.active, s.containerState, s.installed]));
+  if (!els.serviceSelect) return;
+  const sig = JSON.stringify([i18nLang(), ui.services.map((s) => [s.id, s.name, s.active, s.running, s.installed, s.port])]) + '|' + ui.busy.size;
   if (sig === ui.serviceSig) return;
   ui.serviceSig = sig;
-  els.serviceList.textContent = '';
+  els.serviceSelect.textContent = '';
   if (!ui.services.length) {
-    const empty = document.createElement('div');
-    empty.className = 'service-empty';
-    empty.textContent = t('还没有配置 ASR 服务，按下方表单添加一个');
-    els.serviceList.appendChild(empty);
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = t('还没有配置 ASR 服务');
+    els.serviceSelect.appendChild(opt);
+    els.serviceSelect.disabled = true;
     return;
   }
+  els.serviceSelect.disabled = ui.busy.size > 0;
   for (const svc of ui.services) {
-    const label = document.createElement('label');
-    label.className = 'service-item' + (svc.active ? ' active' : '');
-
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'asr-service';
-    radio.checked = Boolean(svc.active);
-    radio.addEventListener('change', () => {
-      if (svc.active) return;
-      native('select-service', { id: svc.id });
-    });
-    label.appendChild(radio);
-
-    const main = document.createElement('div');
-    main.className = 'svc-main';
-    const name = document.createElement('span');
-    name.className = 'svc-name';
-    name.textContent = localizeServiceName(svc.name);
-    const meta = document.createElement('span');
-    meta.className = 'svc-meta';
-    meta.textContent = t('{url} · 容器 {container}{suffix}', {
-      url: svc.url,
-      container: svc.container,
-      suffix: svc.builtin ? t(' · 默认') : '',
-    });
-    main.appendChild(name);
-    main.appendChild(meta);
-    label.appendChild(main);
-
-    const badge = document.createElement('span');
-    if (svc.running) {
-      badge.className = 'badge running';
-      badge.textContent = t('运行中');
-    } else if (svc.installed) {
-      badge.className = 'badge stopped';
-      badge.textContent = t('已停止');
-    } else {
-      badge.className = 'badge missing';
-      badge.textContent = t('未安装');
-    }
-    label.appendChild(badge);
-    els.serviceList.appendChild(label);
+    const opt = document.createElement('option');
+    opt.value = svc.id;
+    const status = svc.running ? t('运行中') : svc.installed ? t('已停止') : t('未安装');
+    opt.textContent = `${localizeServiceName(svc.name)} · ${t('端口 {port}', { port: svc.port })} · ${status}`;
+    opt.selected = Boolean(svc.active);
+    els.serviceSelect.appendChild(opt);
   }
 }
 
-/* ---------- 模型 ---------- */
-
-function toggleModelExpanded(id) {
-  if (ui.expandedModels.has(id)) ui.expandedModels.delete(id);
-  else ui.expandedModels.add(id);
-  ui.modelsSig = '';
-  renderModels();
-}
+/* ---------- 已安装模型 ---------- */
 
 function renderModels() {
+  if (!els.modelList) return;
   const busySig = JSON.stringify([...ui.busy].sort());
-  const progSig = JSON.stringify(Object.keys(ui.progress).sort().map((k) => {
-    const p = ui.progress[k];
-    return [k, p.file, Math.round((p.downloaded / (p.total || 1)) * 100), Math.round(p.downloaded / 1048576), Boolean(p.paused)];
-  }));
-  const sig = JSON.stringify(ui.models.map((m) => [m.id, m.source, m.version, m.installed, m.selected, m.usedBy, m.files.map((f) => f.installed)])) + '|' + busySig + '|' + progSig;
+  const installed = (ui.models || []).filter((m) => m.installed);
+  const sig = JSON.stringify([i18nLang(), installed.map((m) => [m.id, m.name, m.type, m.quantization, m.totalBytes, m.selected, m.source, m.version])]) + '|' + busySig;
   if (sig === ui.modelsSig) return;
   ui.modelsSig = sig;
   els.modelList.textContent = '';
-  for (const m of ui.models) {
+  if (els.installedEmpty) els.installedEmpty.hidden = installed.length > 0;
+  for (const m of installed) {
     const item = document.createElement('div');
     item.className = 'model-item' + (m.selected ? ' selected' : '');
     item.dataset.id = m.id;
@@ -359,11 +333,10 @@ function renderModels() {
     radio.name = 'asr-model';
     radio.className = 'model-radio';
     radio.checked = Boolean(m.selected);
-    radio.disabled = !m.installed || ui.busy.size > 0;
-    radio.title = m.installed ? t('使用此模型') : t('先下载模型');
+    radio.disabled = ui.busy.size > 0;
+    radio.title = m.selected ? t('当前服务使用的模型') : t('切换到此模型（服务会自动重启）');
     radio.addEventListener('change', () => {
-      if (m.selected) return;
-      native('model:select', { id: m.id });
+      if (!m.selected) native('model:select', { id: m.id });
     });
     head.appendChild(radio);
 
@@ -371,360 +344,196 @@ function renderModels() {
     main.className = 'model-main';
     const title = document.createElement('div');
     title.className = 'model-title';
-    const modelLabel = (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
-    title.appendChild(document.createTextNode(modelLabel));
+    const label = (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
+    title.appendChild(document.createTextNode(label));
     if (m.source === 'installed') {
-      const bPlugin = document.createElement('span');
-      bPlugin.className = 'badge plugin';
-      bPlugin.textContent = t('插件');
-      bPlugin.title = t('通过插件清单安装的模型') + (m.version ? ` v${m.version}` : '');
-      title.appendChild(bPlugin);
+      const bp = document.createElement('span');
+      bp.className = 'badge plugin';
+      bp.textContent = t('插件');
+      title.appendChild(bp);
     }
-    const bDownloaded = document.createElement('span');
-    if (m.installed) {
-      bDownloaded.className = 'badge running';
-      bDownloaded.textContent = t('已下载');
-    } else {
-      bDownloaded.className = 'badge missing';
-      bDownloaded.textContent = t('未下载');
-    }
-    title.appendChild(bDownloaded);
     if (m.selected) {
-      const bSelected = document.createElement('span');
-      bSelected.className = 'badge selected';
-      bSelected.textContent = t('使用中');
-      title.appendChild(bSelected);
+      const bs = document.createElement('span');
+      bs.className = 'badge selected';
+      bs.textContent = t('使用中');
+      title.appendChild(bs);
     }
     main.appendChild(title);
-
     const meta = document.createElement('div');
     meta.className = 'model-meta';
-    const parts = [m.type, m.quantization || 'int8', fmtBytes(m.totalBytes)];
-    if (m.usedBy && m.usedBy.length) parts.push(t('用于：{list}', { list: m.usedBy.map(localizeServiceName).join('、') }));
-    meta.textContent = parts.join(' · ');
+    meta.textContent = `${m.type} · ${m.quantization || 'int8'} · ${fmtBytes(m.totalBytes)}`;
     main.appendChild(meta);
     head.appendChild(main);
 
-    const expanded = ui.expandedModels.has(m.id);
-    const arrow = document.createElement('button');
-    arrow.type = 'button';
-    arrow.className = 'model-expand';
-    arrow.textContent = expanded ? '▾' : '▸';
-    arrow.title = t('展开 / 收起');
-    arrow.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleModelExpanded(m.id);
-    });
-    head.appendChild(arrow);
-
-    head.addEventListener('click', (e) => {
-      if (e.target.closest('input,button')) return;
-      toggleModelExpanded(m.id);
-    });
-    item.appendChild(head);
-
-    const prog = ui.progress[m.id];
-    if (prog) {
-      const pct = prog.total > 0 ? Math.min(100, Math.round((prog.downloaded / prog.total) * 100)) : 0;
-      const row = document.createElement('div');
-      row.className = 'model-progress';
-      const bar = document.createElement('div');
-      bar.className = 'progress-bar';
-      const fill = document.createElement('div');
-      fill.className = 'progress-fill';
-      fill.style.width = `${pct}%`;
-      bar.appendChild(fill);
-      row.appendChild(bar);
-      const text = document.createElement('div');
-      text.className = 'progress-text';
-      const idx = prog.index != null ? ` (${prog.index + 1}/${prog.count})` : '';
-      text.textContent = `${prog.file || ''}${idx}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · ' + t('已暂停') : ''}`;
-      row.appendChild(text);
-      const rowBtns = document.createElement('div');
-      rowBtns.className = 'btn-row';
-      rowBtns.style.marginTop = '8px';
-      const pauseBtn = document.createElement('button');
-      pauseBtn.type = 'button';
-      pauseBtn.className = 'btn ghost';
-      pauseBtn.textContent = prog.paused ? t('继续') : t('暂停');
-      pauseBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        native('model:pause', { id: m.id });
-      });
-      rowBtns.appendChild(pauseBtn);
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn danger';
-      cancelBtn.textContent = t('取消');
-      cancelBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        native('model:cancel', { id: m.id });
-      });
-      rowBtns.appendChild(cancelBtn);
-      row.appendChild(rowBtns);
-      item.appendChild(row);
-    }
-
-    const body = document.createElement('div');
-    body.className = 'model-body';
-    body.hidden = !expanded;
-
-    const desc = document.createElement('p');
-    desc.className = 'model-desc';
-    desc.textContent = (i18nLang() === 'en' && m.descEn) ? m.descEn : tModelDesc(m.id, m.desc);
-    body.appendChild(desc);
-
-    const files = document.createElement('ul');
-    files.className = 'model-files';
-    for (const f of m.files || []) {
-      const li = document.createElement('li');
-      li.textContent = `${f.installed ? '✓' : '·'} ${f.path}  (${fmtBytes(f.sizeBytes)})`;
-      files.appendChild(li);
-    }
-    body.appendChild(files);
-
-    const actions = document.createElement('div');
-    actions.className = 'btn-row';
-    if (!m.installed && !prog) {
-      const dl = document.createElement('button');
-      dl.type = 'button';
-      dl.className = 'btn primary';
-      dl.textContent = ui.busy.has('model:' + m.id) ? t('处理中…') : t('下载');
-      dl.disabled = ui.busy.size > 0;
-      dl.addEventListener('click', (e) => {
-        e.stopPropagation();
-        native('model:download', { id: m.id });
-      });
-      actions.appendChild(dl);
-    }
     const del = document.createElement('button');
     del.type = 'button';
-    del.className = 'btn danger';
-    del.textContent = t('删除');
-    del.disabled = ui.busy.size > 0 || !m.installed || (m.usedBy && m.usedBy.length > 0);
-    del.title = m.usedBy && m.usedBy.length ? t('正被服务使用，先切换模型') : '';
+    del.className = 'btn ghost';
+    del.textContent = m.source === 'installed' ? t('卸载插件') : t('删除');
+    del.disabled = ui.busy.size > 0 || Boolean(m.selected);
+    del.title = m.selected ? t('正在使用的模型，先切换再删除') : '';
     del.addEventListener('click', (e) => {
       e.stopPropagation();
-      native('model:delete', { id: m.id });
+      if (m.source === 'installed') native('plugin:uninstall', { id: m.id });
+      else native('model:delete', { id: m.id });
     });
-    actions.appendChild(del);
-    body.appendChild(actions);
-    item.appendChild(body);
+    head.appendChild(del);
+
+    item.appendChild(head);
     els.modelList.appendChild(item);
   }
 }
 
-/* ---------- 插件 / 模型源 ---------- */
+/* ---------- 模型库 / 校对模型 弹窗 ---------- */
 
-function pluginGroupStatus(plugins, entries) {
-  if (!plugins) return '—';
-  const installed = entries.filter((e) => e.installed).length;
-  if (plugins.fetching && !plugins.ok) return t('正在获取插件清单…');
-  if (plugins.ok) {
-    if (!entries.length) return t('清单里暂无可用插件');
-    return t('{n} 个可用插件，已安装 {m} 个', { n: entries.length, m: installed });
-  }
-  if (plugins.error) return t('清单获取失败：{err}；显示缓存 / 已安装插件', { err: plugins.error });
-  return '—';
-}
-
-function renderPlugins(plugins) {
-  if (!plugins) return;
-  ui.plugins = plugins;
-  const all = plugins.entries || [];
-  const asr = all.filter((e) => e.kind !== 'llm-model');
-  const llm = all.filter((e) => e.kind === 'llm-model');
-  const s1 = pluginGroupStatus(plugins, asr);
-  const s2 = pluginGroupStatus(plugins, llm);
-  if (els.pluginStatus && els.pluginStatus.textContent !== s1) els.pluginStatus.textContent = s1;
-  if (els.llmPluginStatus && els.llmPluginStatus.textContent !== s2) els.llmPluginStatus.textContent = s2;
-  if (els.pluginModal && !els.pluginModal.hidden) renderPluginModal(false);
-}
-
-function currentModalEntries() {
-  const all = (ui.plugins && ui.plugins.entries) || [];
-  return all.filter((e) => (ui.pluginModalKind === 'llm-model' ? e.kind === 'llm-model' : e.kind !== 'llm-model'));
-}
-
-function renderPluginModal(force) {
-  if (!els.pluginModal || !els.pluginModalList) return;
-  const plugins = ui.plugins;
-  if (!plugins) {
-    if (els.pluginModalStatus) els.pluginModalStatus.textContent = t('正在获取插件清单…');
-    els.pluginModalList.textContent = '';
-    return;
-  }
-  const entries = currentModalEntries();
-  const sig = JSON.stringify([
-    i18nLang(), ui.pluginModalKind, plugins.ok, plugins.fetching, plugins.error, plugins.indexUrl,
-    entries.map((e) => [e.id, e.kind, e.version, e.installed, e.installedVersion, e.updatable, e.compatible, e.busy]),
-  ]) + '|' + JSON.stringify([...ui.busy].sort());
-  if (!force && ui.pluginModalSig === sig) return;
-  ui.pluginModalSig = sig;
-
-  const all = plugins.entries || [];
-  const counts = {
-    'asr-model': all.filter((e) => e.kind !== 'llm-model').length,
-    'llm-model': all.filter((e) => e.kind === 'llm-model').length,
-  };
-  for (const tab of els.modalTabs) {
-    const k = tab.dataset.kind;
-    tab.classList.toggle('active', k === ui.pluginModalKind);
-    tab.textContent = `${t(k === 'llm-model' ? '本地 LLM' : 'ASR 模型')} (${counts[k] || 0})`;
-    tab.setAttribute('aria-selected', k === ui.pluginModalKind ? 'true' : 'false');
-  }
-  els.btnModalRefresh.disabled = Boolean(plugins.fetching);
-  els.btnModalRefresh.textContent = plugins.fetching ? t('检查中…') : t('检查更新');
-  els.pluginModalStatus.textContent = pluginGroupStatus(plugins, entries);
-  els.pluginModalHint.textContent = t('清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。', {
-    url: plugins.indexUrl || '—',
+function progressRow(m, pauseType, cancelType) {
+  const prog = ui.progress[m.id];
+  if (!prog) return null;
+  const pct = prog.total > 0 ? Math.min(100, Math.round((prog.downloaded / prog.total) * 100)) : 0;
+  const row = document.createElement('div');
+  row.className = 'model-progress';
+  const bar = document.createElement('div');
+  bar.className = 'progress-bar';
+  const fill = document.createElement('div');
+  fill.className = 'progress-fill';
+  fill.style.width = `${pct}%`;
+  bar.appendChild(fill);
+  row.appendChild(bar);
+  const text = document.createElement('div');
+  text.className = 'progress-text';
+  text.textContent = `${prog.file || ''}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · ' + t('已暂停') : ''}`;
+  row.appendChild(text);
+  const btns = document.createElement('div');
+  btns.className = 'btn-row';
+  btns.style.marginTop = '8px';
+  const pb = document.createElement('button');
+  pb.type = 'button';
+  pb.className = 'btn ghost';
+  pb.textContent = prog.paused ? t('继续') : t('暂停');
+  pb.addEventListener('click', (e) => {
+    e.stopPropagation();
+    native(pauseType, { id: m.id });
   });
+  btns.appendChild(pb);
+  const cb = document.createElement('button');
+  cb.type = 'button';
+  cb.className = 'btn danger';
+  cb.textContent = t('取消');
+  cb.addEventListener('click', (e) => {
+    e.stopPropagation();
+    native(cancelType, { id: m.id });
+  });
+  btns.appendChild(cb);
+  row.appendChild(btns);
+  return row;
+}
 
-  els.pluginModalList.textContent = '';
-  if (!entries.length) {
-    const empty = document.createElement('p');
-    empty.className = 'hint';
-    empty.style.margin = '8px 0';
-    empty.textContent = t('清单里暂无可用插件');
-    els.pluginModalList.appendChild(empty);
-    return;
-  }
-
-  for (const e of entries) {
-    const item = document.createElement('div');
-    item.className = 'model-item';
-    item.dataset.id = e.id;
-
-    const head = document.createElement('div');
-    head.className = 'model-head';
-    const main = document.createElement('div');
-    main.className = 'model-main';
-
-    const title = document.createElement('div');
-    title.className = 'model-title';
-    title.appendChild(document.createTextNode(e.name));
-    const bInstalled = document.createElement('span');
-    if (e.installed) {
-      bInstalled.className = 'badge running';
-      bInstalled.textContent = t('已安装 v{ver}', { ver: e.installedVersion || e.version });
-    } else {
-      bInstalled.className = 'badge missing';
-      bInstalled.textContent = t('未安装');
-    }
-    title.appendChild(bInstalled);
-    if (e.updatable) {
-      const bUp = document.createElement('span');
-      bUp.className = 'badge selected';
-      bUp.textContent = t('可更新 → v{ver}', { ver: e.version });
-      title.appendChild(bUp);
-    }
-    if (!e.compatible) {
-      const bInc = document.createElement('span');
-      bInc.className = 'badge missing';
-      bInc.textContent = t('需要更新应用');
-      title.appendChild(bInc);
-    }
-    main.appendChild(title);
-
-    const meta = document.createElement('div');
-    meta.className = 'model-meta';
-    const metaParts = [`v${e.version}`, fmtBytes(e.sizeBytes), `API v${e.apiVersion}`];
-    if (e.capabilities && e.capabilities.length) metaParts.push(e.capabilities.join(', '));
-    meta.textContent = metaParts.join(' · ');
-    main.appendChild(meta);
-    head.appendChild(main);
-    item.appendChild(head);
-
+function makePad(descText, actions) {
+  const pad = document.createElement('div');
+  pad.className = 'model-item-pad';
+  if (descText) {
     const desc = document.createElement('p');
     desc.className = 'model-desc';
-    desc.textContent = (i18nLang() === 'en' && e.descEn) ? e.descEn : (e.desc || '');
-    item.appendChild(desc);
-
-    const actions = document.createElement('div');
-    actions.className = 'btn-row';
-    actions.style.marginTop = '8px';
-    if (e.compatible && (!e.installed || e.updatable)) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn primary';
-      b.textContent = e.busy ? t('处理中…') : (e.updatable ? t('更新') : t('安装'));
-      b.disabled = ui.busy.size > 0 || e.busy;
-      b.addEventListener('click', () => native('plugin:install', { id: e.id }));
-      actions.appendChild(b);
-    }
-    if (e.installed) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn danger';
-      b.textContent = t('卸载插件');
-      b.disabled = ui.busy.size > 0 || e.busy;
-      b.addEventListener('click', () => native('plugin:uninstall', { id: e.id }));
-      actions.appendChild(b);
-    }
-    if (!e.compatible) {
-      const note = document.createElement('span');
-      note.className = 'hint';
-      note.style.margin = '0';
-      note.textContent = t('该插件需要更新的应用版本（插件 API v{n}，当前 v{cur}）', { n: e.apiVersion, cur: plugins.apiVersion });
-      actions.appendChild(note);
-    }
-    if (actions.childNodes.length) item.appendChild(actions);
-    els.pluginModalList.appendChild(item);
+    desc.textContent = descText;
+    pad.appendChild(desc);
   }
+  if (actions && actions.childNodes.length) pad.appendChild(actions);
+  if (!pad.childNodes.length) return null;
+  return pad;
 }
 
-function openPluginModal(kind) {
-  if (!els.pluginModal) return;
-  ui.pluginModalKind = kind === 'llm-model' ? 'llm-model' : 'asr-model';
-  els.pluginModal.hidden = false;
-  ui.pluginModalSig = '';
-  renderPluginModal(true);
-  if (els.btnModalClose) els.btnModalClose.focus();
+function asrLibraryEntries() {
+  const list = [];
+  const seen = new Set();
+  for (const m of ui.models || []) {
+    seen.add(m.id);
+    list.push({
+      id: m.id,
+      kind: 'asr-model',
+      name: m.name,
+      nameEn: m.nameEn || m.name,
+      version: m.version || '',
+      sizeBytes: m.totalBytes || 0,
+      capabilities: m.capabilities || [],
+      type: m.type,
+      quantization: m.quantization || '',
+      desc: m.desc || '',
+      descEn: m.descEn || '',
+      source: m.source === 'installed' ? 'plugin' : 'builtin',
+      installed: Boolean(m.installed),
+      installedVersion: m.installed ? (m.version || '') : '',
+      selected: Boolean(m.selected),
+      updatable: false,
+      compatible: true,
+      busy: false,
+    });
+  }
+  const entries = (ui.plugins && Array.isArray(ui.plugins.entries)) ? ui.plugins.entries : [];
+  for (const e of entries) {
+    if (e.kind === 'llm-model' || seen.has(e.id)) continue;
+    seen.add(e.id);
+    list.push({
+      id: e.id,
+      kind: 'asr-model',
+      name: e.name,
+      nameEn: e.nameEn || e.name,
+      version: e.version || '',
+      sizeBytes: e.sizeBytes || 0,
+      capabilities: e.capabilities || [],
+      desc: e.desc || '',
+      descEn: e.descEn || '',
+      source: 'plugin',
+      installed: Boolean(e.installed),
+      installedVersion: e.installedVersion || '',
+      selected: false,
+      updatable: Boolean(e.updatable),
+      compatible: e.compatible !== false,
+      busy: Boolean(e.busy),
+      apiVersion: e.apiVersion || 1,
+    });
+  }
+  list.sort((a, b) => {
+    if (a.installed !== b.installed) return a.installed ? -1 : 1;
+    if (a.selected !== b.selected) return a.selected ? -1 : 1;
+    return 0;
+  });
+  return list;
 }
 
-function closePluginModal() {
-  if (!els.pluginModal) return;
-  els.pluginModal.hidden = true;
-  ui.pluginModalSig = '';
-}
-
-/* ---------- 本地 LLM ---------- */
-
-function toggleLlmExpanded(id) {
-  if (ui.expandedLlm.has(id)) ui.expandedLlm.delete(id);
-  else ui.expandedLlm.add(id);
-  ui.llmSig = '';
-  renderLlm();
-}
-
-function renderLlm() {
+function localEntries() {
   const llm = ui.llm;
-  if (!llm) return;
-  const progSig = JSON.stringify(Object.keys(ui.progress).sort().map((k) => {
-    const p = ui.progress[k];
-    return [k, p.file, Math.round((p.downloaded / (p.total || 1)) * 100), Boolean(p.paused)];
-  }));
-  const sig = JSON.stringify(llm.models.map((m) => [m.id, m.source, m.version, m.installed, m.selected])) + '|' + JSON.stringify([...ui.busy].sort()) + '|' + progSig;
-  if (sig === ui.llmSig) return;
-  ui.llmSig = sig;
-  els.llmModelList.textContent = '';
-  for (const m of llm.models) {
+  if (!llm || !Array.isArray(llm.models)) return [];
+  const activeId = (ui.ai && ui.ai.activeId) || '';
+  return llm.models.map((m) => Object.assign({}, m, { active: activeId === `local:${m.id}` }));
+}
+
+function renderLocalList(container, radioName) {
+  container.textContent = '';
+  const list = localEntries();
+  if (!list.length) {
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.style.margin = '6px 0';
+    empty.textContent = t('还没有本地 LLM 模型');
+    container.appendChild(empty);
+    return;
+  }
+  for (const m of list) {
     const item = document.createElement('div');
-    item.className = 'model-item' + (m.selected ? ' selected' : '');
+    item.className = 'model-item' + (m.active ? ' selected' : '');
     item.dataset.id = m.id;
 
     const head = document.createElement('div');
     head.className = 'model-head';
+
     const radio = document.createElement('input');
     radio.type = 'radio';
-    radio.name = 'llm-model';
+    radio.name = radioName;
     radio.className = 'model-radio';
-    radio.checked = Boolean(m.selected);
+    radio.checked = Boolean(m.active);
     radio.disabled = !m.installed || ui.busy.size > 0;
-    radio.title = m.installed ? t('使用此模型') : t('先下载模型');
+    radio.title = m.installed ? t('使用此模型做校对 / 总结') : t('先下载模型');
     radio.addEventListener('change', () => {
-      if (m.selected) return;
-      native('llm:select', { id: m.id });
+      if (!m.active) native('ai:model:select', { ref: `local:${m.id}` });
     });
     head.appendChild(radio);
 
@@ -732,29 +541,26 @@ function renderLlm() {
     main.className = 'model-main';
     const title = document.createElement('div');
     title.className = 'model-title';
-    const llmLabel = (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
-    title.appendChild(document.createTextNode(llmLabel));
-    if (m.source === 'installed') {
-      const bPlugin = document.createElement('span');
-      bPlugin.className = 'badge plugin';
-      bPlugin.textContent = t('插件');
-      bPlugin.title = t('通过插件清单安装的模型') + (m.version ? ` v${m.version}` : '');
-      title.appendChild(bPlugin);
-    }
-    const b = document.createElement('span');
+    const label = (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
+    title.appendChild(document.createTextNode(label));
+    const bs = document.createElement('span');
+    bs.className = 'badge' + (m.source === 'installed' ? ' plugin' : '');
+    bs.textContent = m.source === 'installed' ? t('插件') : t('内置');
+    title.appendChild(bs);
+    const bd = document.createElement('span');
     if (m.installed) {
-      b.className = 'badge running';
-      b.textContent = t('已下载');
+      bd.className = 'badge running';
+      bd.textContent = t('已下载');
     } else {
-      b.className = 'badge missing';
-      b.textContent = t('未下载');
+      bd.className = 'badge missing';
+      bd.textContent = t('未下载');
     }
-    title.appendChild(b);
-    if (m.selected) {
-      const s = document.createElement('span');
-      s.className = 'badge selected';
-      s.textContent = t('使用中');
-      title.appendChild(s);
+    title.appendChild(bd);
+    if (m.active) {
+      const ba = document.createElement('span');
+      ba.className = 'badge selected';
+      ba.textContent = t('使用中');
+      title.appendChild(ba);
     }
     main.appendChild(title);
     const meta = document.createElement('div');
@@ -763,80 +569,9 @@ function renderLlm() {
     main.appendChild(meta);
     head.appendChild(main);
 
-    const expanded = ui.expandedLlm.has(m.id);
-    const arrow = document.createElement('button');
-    arrow.type = 'button';
-    arrow.className = 'model-expand';
-    arrow.textContent = expanded ? '▾' : '▸';
-    arrow.title = t('展开 / 收起');
-    arrow.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleLlmExpanded(m.id);
-    });
-    head.appendChild(arrow);
-    head.addEventListener('click', (e) => {
-      if (e.target.closest('input,button')) return;
-      toggleLlmExpanded(m.id);
-    });
-    item.appendChild(head);
-
-    const prog = ui.progress[m.id];
-    if (prog) {
-      const pct = prog.total > 0 ? Math.min(100, Math.round((prog.downloaded / prog.total) * 100)) : 0;
-      const row = document.createElement('div');
-      row.className = 'model-progress';
-      const bar = document.createElement('div');
-      bar.className = 'progress-bar';
-      const fill = document.createElement('div');
-      fill.className = 'progress-fill';
-      fill.style.width = `${pct}%`;
-      bar.appendChild(fill);
-      row.appendChild(bar);
-      const text = document.createElement('div');
-      text.className = 'progress-text';
-      text.textContent = `${prog.file || ''}  ${fmtBytes(prog.downloaded)} / ${fmtBytes(prog.total)}  ${pct}%  ${fmtSpeed(prog.speed)}${prog.paused ? '  · ' + t('已暂停') : ''}`;
-      row.appendChild(text);
-      const rowBtns = document.createElement('div');
-      rowBtns.className = 'btn-row';
-      rowBtns.style.marginTop = '8px';
-      const pauseBtn = document.createElement('button');
-      pauseBtn.type = 'button';
-      pauseBtn.className = 'btn ghost';
-      pauseBtn.textContent = prog.paused ? t('继续') : t('暂停');
-      pauseBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        native('llm:pause', { id: m.id });
-      });
-      rowBtns.appendChild(pauseBtn);
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn danger';
-      cancelBtn.textContent = t('取消');
-      cancelBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        native('llm:cancel', { id: m.id });
-      });
-      rowBtns.appendChild(cancelBtn);
-      row.appendChild(rowBtns);
-      item.appendChild(row);
-    }
-
-    const body = document.createElement('div');
-    body.className = 'model-body';
-    body.hidden = !expanded;
-    const desc = document.createElement('p');
-    desc.className = 'model-desc';
-    desc.textContent = (i18nLang() === 'en' && m.descEn) ? m.descEn : tModelDesc(m.id, m.desc);
-    body.appendChild(desc);
-    const files = document.createElement('ul');
-    files.className = 'model-files';
-    const li = document.createElement('li');
-    li.textContent = `${m.installed ? '✓' : '·'} ${m.file}  (${fmtBytes(m.totalBytes)})`;
-    files.appendChild(li);
-    body.appendChild(files);
     const actions = document.createElement('div');
     actions.className = 'btn-row';
-    if (!m.installed && !prog) {
+    if (!m.installed) {
       const dl = document.createElement('button');
       dl.type = 'button';
       dl.className = 'btn primary';
@@ -847,62 +582,516 @@ function renderLlm() {
         native('llm:download', { id: m.id });
       });
       actions.appendChild(dl);
+    } else {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn ghost';
+      del.textContent = m.source === 'installed' ? t('卸载插件') : t('删除');
+      del.disabled = ui.busy.size > 0 || m.active || Boolean(m.selected);
+      del.title = (m.active || m.selected) ? t('正在使用的模型，先切换再删除') : '';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (m.source === 'installed') native('plugin:uninstall', { id: m.id });
+        else native('llm:delete', { id: m.id });
+      });
+      actions.appendChild(del);
     }
+    head.appendChild(actions);
+    item.appendChild(head);
+
+    const prog = progressRow(m, 'llm:pause', 'llm:cancel');
+    if (prog) item.appendChild(prog);
+
+    const descText = (i18nLang() === 'en' && m.descEn) ? m.descEn : (m.desc || '');
+    const pad = makePad(descText, null);
+    if (pad) {
+      item.classList.add('has-pad');
+      item.appendChild(pad);
+    }
+    container.appendChild(item);
+  }
+}
+
+function openLibrary(tab) {
+  if (!els.libraryModal) return;
+  ui.libraryTab = tab === 'llm-model' ? 'llm-model' : 'asr-model';
+  els.libraryModal.hidden = false;
+  ui.librarySig = '';
+  renderLibrary(true);
+  if (els.btnLibraryClose) els.btnLibraryClose.focus();
+}
+
+function closeLibrary() {
+  if (!els.libraryModal) return;
+  els.libraryModal.hidden = true;
+  ui.librarySig = '';
+}
+
+function renderLibrary(force) {
+  if (!els.libraryModal || !els.libraryList) return;
+  const plugins = ui.plugins || null;
+  const kind = ui.libraryTab;
+  const asr = asrLibraryEntries();
+  const llm = localEntries();
+  const entries = kind === 'llm-model' ? llm : asr;
+  const installedCount = entries.filter((e) => e.installed).length;
+  const sig = JSON.stringify([
+    i18nLang(), kind,
+    plugins && [plugins.ok, plugins.fetching, plugins.error],
+    entries.map((e) => [e.id, e.installed, e.active, e.selected, e.updatable, e.compatible, e.busy, e.source, e.version, e.installedVersion]),
+    Object.keys(ui.progress).sort(), [...ui.busy].sort(), ui.progress,
+  ]);
+  if (!force && sig === ui.librarySig) return;
+  ui.librarySig = sig;
+
+  for (const tab of els.libraryTabs) {
+    const k = tab.dataset.libraryTab;
+    tab.classList.toggle('active', k === kind);
+    tab.setAttribute('aria-selected', k === kind ? 'true' : 'false');
+    tab.textContent = k === 'llm-model' ? `${t('本地 LLM')} (${llm.length})` : `${t('ASR 模型')} (${asr.length})`;
+  }
+  if (els.btnLibraryRefresh) {
+    const fetching = Boolean(plugins && plugins.fetching);
+    els.btnLibraryRefresh.disabled = fetching;
+    els.btnLibraryRefresh.textContent = fetching ? t('检查中…') : t('检查更新');
+  }
+  if (plugins && plugins.fetching && !(plugins.ok)) {
+    els.libraryStatus.textContent = t('正在获取插件清单…');
+  } else if (plugins && plugins.error && !plugins.ok) {
+    els.libraryStatus.textContent = t('清单获取失败：{err}；显示缓存 / 已安装模型', { err: plugins.error });
+  } else if (kind === 'llm-model') {
+    els.libraryStatus.textContent = t('{n} 个本地模型 · 已下载 {m} 个', { n: entries.length, m: installedCount });
+  } else {
+    els.libraryStatus.textContent = t('{n} 个可选模型 · 已下载 {m} 个', { n: entries.length, m: installedCount });
+  }
+  els.libraryHint.textContent = kind === 'llm-model'
+    ? t('本地模型需要容器运行；下载后可直接勾选为校对模型；正在使用的模型不能删除。')
+    : t('内置模型随应用提供（未下载的也可以在这里下载）；插件从在线目录安装 / 更新。下载完成后出现在「已安装模型」里，不会自动切换。');
+
+  if (kind === 'llm-model') {
+    renderLocalList(els.libraryList, 'library-llm');
+    return;
+  }
+
+  els.libraryList.textContent = '';
+  if (!entries.length) {
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.style.margin = '6px 0';
+    empty.textContent = t('清单里暂无可用插件');
+    els.libraryList.appendChild(empty);
+    return;
+  }
+
+  for (const e of entries) {
+    const item = document.createElement('div');
+    item.className = 'model-item' + (e.selected ? ' selected' : '');
+    item.dataset.id = e.id;
+
+    const head = document.createElement('div');
+    head.className = 'model-head';
+    const main = document.createElement('div');
+    main.className = 'model-main';
+    const title = document.createElement('div');
+    title.className = 'model-title';
+    const label = (i18nLang() === 'en' && e.nameEn) ? e.nameEn : e.name;
+    title.appendChild(document.createTextNode(label));
+    const bSrc = document.createElement('span');
+    bSrc.className = 'badge' + (e.source === 'plugin' ? ' plugin' : '');
+    bSrc.textContent = e.source === 'plugin' ? t('插件') : t('内置');
+    title.appendChild(bSrc);
+    const bInst = document.createElement('span');
+    if (e.installed) {
+      bInst.className = 'badge running';
+      bInst.textContent = t('已下载');
+    } else {
+      bInst.className = 'badge missing';
+      bInst.textContent = t('未下载');
+    }
+    title.appendChild(bInst);
+    if (e.selected) {
+      const bSel = document.createElement('span');
+      bSel.className = 'badge selected';
+      bSel.textContent = t('使用中');
+      title.appendChild(bSel);
+    }
+    if (e.updatable) {
+      const bUp = document.createElement('span');
+      bUp.className = 'badge selected';
+      bUp.textContent = t('可更新 → v{ver}', { ver: e.version });
+      title.appendChild(bUp);
+    }
+    if (e.compatible === false) {
+      const bInc = document.createElement('span');
+      bInc.className = 'badge missing';
+      bInc.textContent = t('需要更新应用');
+      title.appendChild(bInc);
+    }
+    main.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    const metaParts = [];
+    if (e.version) metaParts.push(`v${e.version}`);
+    metaParts.push(fmtBytes(e.sizeBytes));
+    if (e.type) metaParts.push(e.type);
+    if (e.quantization) metaParts.push(e.quantization);
+    if (e.capabilities && e.capabilities.length) metaParts.push(e.capabilities.join(', '));
+    meta.textContent = metaParts.join(' · ');
+    main.appendChild(meta);
+    head.appendChild(main);
+    item.appendChild(head);
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    const busy = ui.busy.has('model:' + e.id) || e.busy || Boolean(ui.progress[e.id]);
+    if (e.installed) {
+      if (!e.selected) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn danger';
+        del.textContent = e.source === 'plugin' ? t('卸载插件') : t('删除模型文件');
+        del.disabled = ui.busy.size > 0 || e.busy;
+        del.addEventListener('click', () => {
+          if (e.source === 'plugin') native('plugin:uninstall', { id: e.id });
+          else native('model:delete', { id: e.id });
+        });
+        actions.appendChild(del);
+      }
+    } else if (e.compatible !== false) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn primary';
+      btn.textContent = busy ? t('处理中…') : (e.source === 'plugin' ? (e.updatable ? t('更新') : t('安装')) : t('下载'));
+      btn.disabled = ui.busy.size > 0 || e.busy;
+      btn.addEventListener('click', () => {
+        if (e.source === 'plugin') native('plugin:install', { id: e.id });
+        else native('model:download', { id: e.id });
+      });
+      actions.appendChild(btn);
+    } else {
+      const note = document.createElement('span');
+      note.className = 'hint';
+      note.style.margin = '0';
+      note.textContent = t('该插件需要更新的应用版本（插件 API v{n}，当前 v{cur}）', { n: e.apiVersion || 0, cur: (plugins && plugins.apiVersion) || 1 });
+      actions.appendChild(note);
+    }
+    const descText = (i18nLang() === 'en' && e.descEn) ? e.descEn : (e.desc || '');
+    const pad = makePad(descText, actions);
+    if (pad) {
+      item.classList.add('has-pad');
+      item.appendChild(pad);
+    }
+    const prog = progressRow(e, 'model:pause', 'model:cancel');
+    if (prog) item.appendChild(prog);
+    els.libraryList.appendChild(item);
+  }
+}
+
+function openAiModels(tab) {
+  if (!els.aiModelsModal) return;
+  ui.aiTab = tab === 'local' ? 'local' : 'cloud';
+  els.aiModelsModal.hidden = false;
+  ui.aiModelsSig = '';
+  hideCloudForm();
+  renderAiModels(true);
+  if (els.btnAiModelsClose) els.btnAiModelsClose.focus();
+}
+
+function closeAiModels() {
+  if (!els.aiModelsModal) return;
+  els.aiModelsModal.hidden = true;
+  ui.aiModelsSig = '';
+  hideCloudForm();
+}
+
+function openCloudForm(entry) {
+  if (!els.cloudForm) return;
+  ui.cloudFormEditing = entry ? entry.id : '';
+  els.cloudForm.hidden = false;
+  els.cloudFormName.value = entry ? (entry.name || '') : '';
+  els.cloudFormUrl.value = entry ? (entry.base_url || '') : '';
+  els.cloudFormModel.value = entry ? (entry.model || '') : '';
+  els.cloudFormKey.value = '';
+  els.cloudFormKey.placeholder = entry && entry.has_key ? t('已保存（留空保持不变）') : 'sk-...';
+  ui.aiModelsSig = '';
+  renderAiModels(true);
+  els.cloudFormName.focus();
+}
+
+function hideCloudForm() {
+  if (!els.cloudForm) return;
+  els.cloudForm.hidden = true;
+  ui.cloudFormEditing = null;
+}
+
+function saveCloudForm() {
+  if (!els.cloudForm) return;
+  const payload = {
+    name: els.cloudFormName.value.trim(),
+    base_url: els.cloudFormUrl.value.trim(),
+    model: els.cloudFormModel.value.trim(),
+    api_key: els.cloudFormKey.value.trim(),
+  };
+  if (ui.cloudFormEditing) payload.id = ui.cloudFormEditing;
+  native('ai:model:save', payload);
+  hideCloudForm();
+}
+
+function renderAiModels(force) {
+  if (!els.aiModelsModal) return;
+  const ai = ui.ai || {};
+  const cloud = Array.isArray(ai.models) ? ai.models : [];
+  const locals = localEntries();
+  const kind = ui.aiTab;
+  const llmSig = ui.llm ? [ui.llm.running, ui.llm.healthy, ui.llm.containerState, ui.llm.imageExists, ui.llm.port, ui.llm.modelName, ui.llm.modelInstalled] : null;
+  const sig = JSON.stringify([
+    i18nLang(), kind, ai.activeId, cloud,
+    locals.map((m) => [m.id, m.installed, m.active, m.selected, m.source, m.version]),
+    llmSig, [...ui.busy].sort(), Object.keys(ui.progress).sort(), ui.progress, ui.cloudFormEditing,
+  ]);
+  if (!force && sig === ui.aiModelsSig) return;
+  ui.aiModelsSig = sig;
+
+  for (const tab of els.aiTabs) {
+    const k = tab.dataset.aiTab;
+    tab.classList.toggle('active', k === kind);
+    tab.setAttribute('aria-selected', k === kind ? 'true' : 'false');
+    tab.textContent = k === 'local' ? `${t('本地模型')} (${locals.length})` : `${t('云端模型')} (${cloud.length})`;
+  }
+  els.aiModelsStatus.textContent = kind === 'local'
+    ? t('已下载 {m} 个本地模型 · 勾选一个即可用它做校对 / 总结', { m: locals.filter((m) => m.installed).length })
+    : t('勾选哪个模型，「转写智能纠错」和「AI 总结」就用哪个（云端 / 本地共用一个选择）');
+  els.aiModelsHint.textContent = kind === 'local'
+    ? t('本地模型来自模型库（内置 + 插件），下载后可直接勾选；删除当前选中的模型前需先切换。')
+    : t('云端模型可保存多条配置（名称 / Base URL / 模型名 / API Key），随时切换；当前使用的模型不能直接删除，先切到另一个再删。');
+  if (els.aiLocalRuntime) els.aiLocalRuntime.hidden = kind !== 'local';
+  if (kind === 'local') updateLlmUI();
+
+  els.aiModelsList.textContent = '';
+  if (kind === 'local') {
+    renderLocalList(els.aiModelsList, 'ai-local');
+    const more = document.createElement('div');
+    more.className = 'btn-row';
+    const mb = document.createElement('button');
+    mb.type = 'button';
+    mb.className = 'btn ghost';
+    mb.textContent = t('下载更多本地模型');
+    mb.addEventListener('click', () => {
+      closeAiModels();
+      openLibrary('llm-model');
+    });
+    more.appendChild(mb);
+    els.aiModelsList.appendChild(more);
+    return;
+  }
+
+  if (!cloud.length) {
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.style.margin = '6px 0';
+    empty.textContent = t('还没有云端模型，点「添加云端模型」创建一条');
+    els.aiModelsList.appendChild(empty);
+  }
+  for (const c of cloud) {
+    const active = ai.activeId === `cloud:${c.id}`;
+    const item = document.createElement('div');
+    item.className = 'model-item' + (active ? ' selected' : '');
+    item.dataset.id = c.id;
+
+    const head = document.createElement('div');
+    head.className = 'model-head';
+
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'ai-cloud';
+    radio.className = 'model-radio';
+    radio.checked = active;
+    radio.disabled = ui.busy.size > 0;
+    radio.addEventListener('change', () => {
+      if (!active) native('ai:model:select', { ref: `cloud:${c.id}` });
+    });
+    head.appendChild(radio);
+
+    const main = document.createElement('div');
+    main.className = 'model-main';
+    const title = document.createElement('div');
+    title.className = 'model-title';
+    title.appendChild(document.createTextNode(c.name || c.model || '—'));
+    if (active) {
+      const bs = document.createElement('span');
+      bs.className = 'badge selected';
+      bs.textContent = t('使用中');
+      title.appendChild(bs);
+    }
+    main.appendChild(title);
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    meta.textContent = `${c.model} · ${c.base_url}${c.has_key ? ' · ' + t('API Key 已保存') : ' · ' + t('未设置 API Key')}`;
+    main.appendChild(meta);
+    head.appendChild(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn ghost';
+    edit.textContent = t('编辑');
+    edit.disabled = ui.busy.size > 0;
+    edit.addEventListener('click', () => openCloudForm(c));
+    actions.appendChild(edit);
     const del = document.createElement('button');
     del.type = 'button';
-    del.className = 'btn danger';
+    del.className = 'btn ghost';
     del.textContent = t('删除');
-    del.disabled = ui.busy.size > 0 || !m.installed || m.selected;
-    del.title = m.selected ? t('当前使用的模型，先切换再删除') : '';
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      native('llm:delete', { id: m.id });
-    });
+    del.disabled = ui.busy.size > 0 || active;
+    del.title = active ? t('当前正在使用，先切换到其它模型再删除') : '';
+    del.addEventListener('click', () => native('ai:model:delete', { id: c.id }));
     actions.appendChild(del);
-    body.appendChild(actions);
-    item.appendChild(body);
-    els.llmModelList.appendChild(item);
+    head.appendChild(actions);
+    item.appendChild(head);
+    els.aiModelsList.appendChild(item);
+  }
+
+  const addRow = document.createElement('div');
+  addRow.className = 'btn-row';
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'btn ghost';
+  addBtn.textContent = `＋ ${t('添加云端模型')}`;
+  addBtn.disabled = ui.busy.size > 0;
+  addBtn.addEventListener('click', () => openCloudForm(null));
+  addRow.appendChild(addBtn);
+  els.aiModelsList.appendChild(addRow);
+}
+
+/* ---------- AI 校正页 ---------- */
+
+function renderAiPage() {
+  if (!els.aiActiveModel) return;
+  const ai = ui.ai || {};
+  const active = ai.active || null;
+  const llm = ui.llm || null;
+  const sig = JSON.stringify([
+    i18nLang(), active, ai.prompt, ai.activeId,
+    llm && [llm.running, llm.healthy, llm.modelName, llm.modelInstalled, llm.url],
+  ]);
+  if (sig === ui.aiPageSig) return;
+  ui.aiPageSig = sig;
+
+  if (els.aiPrompt && document.activeElement !== els.aiPrompt && ai.prompt !== undefined) {
+    els.aiPrompt.value = ai.prompt || '';
+  }
+  if (els.aiStatus) els.aiStatus.textContent = '';
+
+  els.aiActiveModel.textContent = '';
+  if (!active) {
+    const p = document.createElement('div');
+    p.className = 'hint';
+    p.style.margin = '0';
+    p.textContent = t('还没有可用的校对模型');
+    els.aiActiveModel.appendChild(p);
+    return;
+  }
+
+  const icon = document.createElement('div');
+  icon.className = 'cloud-icon';
+  icon.innerHTML = active.kind === 'local'
+    ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"></path></svg>'
+    : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path></svg>';
+  els.aiActiveModel.appendChild(icon);
+
+  const grow = document.createElement('div');
+  grow.className = 'grow';
+  const name = document.createElement('div');
+  name.className = 'active-name';
+  name.appendChild(document.createTextNode(active.name || active.model || '—'));
+  const kindBadge = document.createElement('span');
+  kindBadge.className = 'badge' + (active.kind === 'cloud' ? ' plugin' : '');
+  kindBadge.textContent = active.kind === 'local' ? t('本地') : t('云端');
+  name.appendChild(kindBadge);
+  const useBadge = document.createElement('span');
+  useBadge.className = 'badge selected';
+  useBadge.textContent = t('使用中');
+  name.appendChild(useBadge);
+  if (active.kind === 'local' && llm) {
+    const st = document.createElement('span');
+    if (llm.running && llm.healthy) {
+      st.className = 'badge running';
+      st.textContent = t('运行中');
+    } else if (llm.running) {
+      st.className = 'badge selected';
+      st.textContent = t('启动中 / 加载模型…');
+    } else {
+      st.className = 'badge missing';
+      st.textContent = t('已停止');
+    }
+    name.appendChild(st);
+  }
+  grow.appendChild(name);
+  const meta = document.createElement('div');
+  meta.className = 'active-meta';
+  if (active.kind === 'local') {
+    meta.textContent = `${active.model} · ${(llm && llm.url) || active.base_url || ''}`;
+  } else {
+    meta.textContent = `${active.model} · ${active.base_url}${active.has_key ? ' · ' + t('API Key 已保存') : ' · ' + t('未设置 API Key')}`;
+  }
+  grow.appendChild(meta);
+  els.aiActiveModel.appendChild(grow);
+
+  if (active.kind === 'local' && llm && !llm.running) {
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'btn primary';
+    startBtn.textContent = t('启动');
+    startBtn.disabled = ui.busy.size > 0 || !llm.modelInstalled;
+    startBtn.title = llm.modelInstalled ? '' : t('该模型尚未下载，请先点「下载」');
+    startBtn.addEventListener('click', () => native('llm:start'));
+    els.aiActiveModel.appendChild(startBtn);
   }
 }
 
 function updateLlmUI() {
   const llm = ui.llm;
-  if (!llm) return;
+  if (!llm || !els.llmState) return;
   const busy = ui.busy.size > 0;
   els.btnLlmStart.disabled = busy || !llm.installed || llm.running || !llm.modelInstalled;
-  els.btnLlmStart.title = llm.modelInstalled ? '' : t('该模型尚未下载，请先点「下载」');
   els.btnLlmStop.disabled = busy || !llm.running;
   els.btnLlmInstall.disabled = busy;
   els.btnLlmUninstall.disabled = busy;
-  els.btnLlmUseAi.disabled = busy;
   els.btnLlmInstall.textContent = busy ? t('处理中…') : t('安装环境');
-  els.llmUrl.textContent = llm.url;
-  els.llmCurrentModel.textContent = llm.modelName;
+  els.btnLlmStart.title = llm.modelInstalled ? '' : t('该模型尚未下载，请先点「下载」');
   if (els.llmPortInput && document.activeElement !== els.llmPortInput) {
     const portStr = String(llm.port || 8080);
     if (els.llmPortInput.value !== portStr) els.llmPortInput.value = portStr;
   }
   els.btnLlmSavePort.disabled = busy;
   if (llm.running && llm.healthy) {
+    els.llmState.className = 'badge running';
     els.llmState.textContent = t('运行中');
-    els.llmState.style.color = 'var(--ok)';
   } else if (llm.running) {
+    els.llmState.className = 'badge selected';
     els.llmState.textContent = t('启动中 / 加载模型…');
-    els.llmState.style.color = 'var(--warn)';
   } else if (llm.containerState === 'missing') {
+    els.llmState.className = 'badge missing';
     els.llmState.textContent = llm.imageExists ? t('未启动') : t('未安装');
-    els.llmState.style.color = '';
   } else {
+    els.llmState.className = 'badge missing';
     els.llmState.textContent = t('已停止');
-    els.llmState.style.color = '';
   }
-  els.llmHint.textContent = t('容器 {container} · 镜像 {image} · 模型 {model}{missing}；当前 AI 接口：{url}', {
+  els.llmHint.textContent = t('容器 {container} · 镜像 {image} · 模型 {model}{missing} · 端口 {port}；容器内固定 8080，这里改的是本机监听端口，保存后会重建容器。', {
     container: llm.container,
     image: llm.image,
     model: llm.modelName,
     missing: llm.modelInstalled ? '' : t('（未下载）'),
-    url: ui.ai.base_url || '—',
+    port: llm.port || 8080,
   });
+}
+
+function renderPlugins(plugins) {
+  if (!plugins) return;
+  ui.plugins = plugins;
+  if (els.libraryModal && !els.libraryModal.hidden) renderLibrary(false);
 }
 
 /* ---------- 历史记录 ---------- */
@@ -1059,13 +1248,8 @@ function onStats(msg) {
   if (document.activeElement !== els.vadAutoGain) els.vadAutoGain.checked = Boolean(vs.auto_gain);
 
   const ai = msg.ai || {};
-  if (document.activeElement !== els.aiBaseUrl && ai.base_url !== undefined) els.aiBaseUrl.value = ai.base_url;
-  if (document.activeElement !== els.aiModel && ai.model !== undefined) els.aiModel.value = ai.model;
-  if (document.activeElement !== els.aiPrompt && ai.prompt !== undefined) els.aiPrompt.value = ai.prompt;
-  els.aiApiKey.placeholder = ai.has_key ? t('已保存（留空保持不变）') : 'sk-...';
-  els.aiStatus.textContent = ai.has_key
-    ? t('已配置：{model} @ {url}', { model: ai.model || '', url: ai.base_url || '' })
-    : t('未配置 API Key');
+  ui.ai = ai;
+  if (els.aiPrompt && document.activeElement !== els.aiPrompt && ai.prompt !== undefined) els.aiPrompt.value = ai.prompt;
 
   if (msg.inject && document.activeElement !== els.injectRestore) {
     els.injectRestore.checked = msg.inject.restoreClipboard !== false;
@@ -1102,16 +1286,18 @@ function onStats(msg) {
 
   renderServices();
   renderModels();
-  renderLlm();
+  renderAiPage();
   renderHistory();
 
   const selectedModel = ui.models.find((m) => m.selected) || null;
-  els.modelsHint.textContent = active
-    ? t('当前服务「{name}」使用模型：{model}。勾选其它已下载模型即可切换（服务会自动重启）', {
-      name: localizeServiceName(active.name),
-      model: selectedModel ? selectedModel.name : (active.model || '—'),
-    })
-    : t('请先在「ASR 引擎」中添加服务');
+  if (els.modelsHint) {
+    els.modelsHint.textContent = active
+      ? t('当前服务「{name}」使用模型：{model}', {
+        name: localizeServiceName(active.name),
+        model: selectedModel ? selectedModel.name : (active.model || '—'),
+      })
+      : t('请先添加 ASR 服务');
+  }
   els.vadHint.textContent = ui.vad && ui.vad.installed
     ? t('共享组件：Silero VAD 已下载')
     : t('共享组件：Silero VAD 未下载（下载任意模型时会自动下载）');
@@ -1159,6 +1345,8 @@ function onStats(msg) {
 
   renderDeps(msg.deps);
   renderPlugins(msg.plugins);
+  if (els.libraryModal && !els.libraryModal.hidden) renderLibrary(false);
+  if (els.aiModelsModal && !els.aiModelsModal.hidden) renderAiModels(false);
 
   // Docker 不可用时，侧栏状态胶囊直接说明原因（否则只显示服务已停止，用户不知道是 Docker 的问题）
   if (msg.deps && msg.deps.docker && !msg.deps.docker.ok) {
@@ -1273,16 +1461,26 @@ window.__asrNative = (msg) => {
       break;
     case 'busy':
       ui.busy = new Set(Array.isArray(msg.busy) ? msg.busy : []);
+      ui.serviceSig = '';
+      ui.modelsSig = '';
+      ui.librarySig = '';
+      ui.aiModelsSig = '';
+      ui.aiPageSig = '';
       applyServiceUI();
+      renderServices();
       renderModels();
+      if (els.libraryModal && !els.libraryModal.hidden) renderLibrary(false);
+      if (els.aiModelsModal && !els.aiModelsModal.hidden) renderAiModels(false);
       break;
     case 'progress':
       if (msg.done) delete ui.progress[msg.id];
       else ui.progress[msg.id] = msg;
       ui.modelsSig = '';
-      ui.llmSig = '';
+      ui.librarySig = '';
+      ui.aiModelsSig = '';
       renderModels();
-      renderLlm();
+      if (els.libraryModal && !els.libraryModal.hidden) renderLibrary(false);
+      if (els.aiModelsModal && !els.aiModelsModal.hidden) renderAiModels(false);
       break;
     case 'ai:result':
       els.text.value = msg.text || '';
@@ -1312,6 +1510,15 @@ els.nav.addEventListener('click', (e) => {
 });
 
 els.btnRefresh.addEventListener('click', () => native('refresh'));
+
+els.serviceSelect.addEventListener('change', () => {
+  if (els.serviceSelect.value) native('select-service', { id: els.serviceSelect.value });
+});
+
+els.btnToggleAddService.addEventListener('click', () => {
+  els.addServiceRow.hidden = !els.addServiceRow.hidden;
+  if (!els.addServiceRow.hidden && els.newNodeName) els.newNodeName.focus();
+});
 
 els.btnAddService.addEventListener('click', () => {
   native('add-service', {
@@ -1426,29 +1633,54 @@ els.btnVadApply.addEventListener('click', () => {
   });
 });
 
-els.btnOpenPlugins.addEventListener('click', () => openPluginModal('asr-model'));
+els.btnOpenLibrary.addEventListener('click', () => openLibrary('asr-model'));
 
-els.btnOpenLlmPlugins.addEventListener('click', () => openPluginModal('llm-model'));
+els.btnLibraryClose.addEventListener('click', closeLibrary);
 
-els.btnModalClose.addEventListener('click', () => closePluginModal());
+els.btnLibraryRefresh.addEventListener('click', () => native('plugins:refresh'));
 
-els.btnModalRefresh.addEventListener('click', () => native('plugins:refresh'));
+els.libraryModal.addEventListener('click', (e) => {
+  if (e.target === els.libraryModal) closeLibrary();
+});
 
-els.pluginModal.addEventListener('click', (e) => {
-  if (e.target === els.pluginModal) closePluginModal();
+for (const tab of els.libraryTabs) {
+  tab.addEventListener('click', () => {
+    ui.libraryTab = tab.dataset.libraryTab === 'llm-model' ? 'llm-model' : 'asr-model';
+    ui.librarySig = '';
+    renderLibrary(true);
+  });
+}
+
+els.btnOpenAiModels.addEventListener('click', () => openAiModels('cloud'));
+
+els.btnAiModelsClose.addEventListener('click', closeAiModels);
+
+els.aiModelsModal.addEventListener('click', (e) => {
+  if (e.target === els.aiModelsModal) closeAiModels();
+});
+
+for (const tab of els.aiTabs) {
+  tab.addEventListener('click', () => {
+    ui.aiTab = tab.dataset.aiTab === 'local' ? 'local' : 'cloud';
+    hideCloudForm();
+    ui.aiModelsSig = '';
+    renderAiModels(true);
+  });
+}
+
+els.btnCloudFormSave.addEventListener('click', saveCloudForm);
+
+els.btnCloudFormCancel.addEventListener('click', () => {
+  hideCloudForm();
+  ui.aiModelsSig = '';
+  renderAiModels(true);
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && els.pluginModal && !els.pluginModal.hidden) closePluginModal();
+  if (e.key !== 'Escape') return;
+  if (els.libraryModal && !els.libraryModal.hidden) closeLibrary();
+  if (els.aiModelsModal && !els.aiModelsModal.hidden) closeAiModels();
 });
-
-for (const tab of els.modalTabs) {
-  tab.addEventListener('click', () => {
-    ui.pluginModalKind = tab.dataset.kind === 'llm-model' ? 'llm-model' : 'asr-model';
-    ui.pluginModalSig = '';
-    renderPluginModal(true);
-  });
-}
 
 els.btnDepFix.addEventListener('click', () => native('deps:fix'));
 
@@ -1465,12 +1697,8 @@ els.btnDepYdotoolCopy.addEventListener('click', () => {
 });
 
 els.btnAiSave.addEventListener('click', () => {
-  native('ai:save', {
-    base_url: els.aiBaseUrl.value,
-    api_key: els.aiApiKey.value,
-    model: els.aiModel.value,
-    prompt: els.aiPrompt.value,
-  });
+  native('ai:save', { prompt: els.aiPrompt.value });
+  els.aiStatus.textContent = t('已保存');
 });
 
 els.btnAiSummarize.addEventListener('click', () => {
@@ -1520,10 +1748,6 @@ els.btnLlmUninstall.addEventListener('click', () => {
   ui.llmUninstallConfirmUntil = now + 4000;
   els.btnLlmUninstall.textContent = t('再次点击确认卸载');
   ui.llmUninstallTimer = setTimeout(resetLlmUninstallConfirm, 4000);
-});
-
-els.btnLlmUseAi.addEventListener('click', () => {
-  native('llm:use-for-ai');
 });
 
 els.btnLlmSavePort.addEventListener('click', () => {
@@ -1579,17 +1803,16 @@ els.text.addEventListener('input', updateCharCount);
 document.addEventListener('asr-lang-change', () => {
   ui.serviceSig = '';
   ui.modelsSig = '';
-  ui.llmSig = '';
-  ui.pluginsSig = '';
-  ui.llmPluginsSig = '';
-  ui.pluginModalSig = '';
+  ui.librarySig = '';
+  ui.aiModelsSig = '';
+  ui.aiPageSig = '';
   if (ui.lastStats) {
     // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
     onStats(ui.lastStats);
   } else {
     renderServices();
     renderModels();
-    renderLlm();
+    renderAiPage();
     renderPlugins(ui.plugins);
     applyRecordingUI();
     applyServiceUI();

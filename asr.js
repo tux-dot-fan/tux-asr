@@ -58,11 +58,29 @@ const HISTORY_LIMIT = 100;
 const HISTORY_STATS_LIMIT = 30;
 const DEFAULT_AI_PROMPT = '请用简洁的中文总结下面这段语音转写内容，保留关键信息，只输出总结结果。';
 const DEFAULT_AI = {
-  base_url: 'https://api.deepseek.com/v1',
-  api_key: '',
-  model: 'deepseek-chat',
+  models: [
+    { id: 'deepseek', name: 'DeepSeek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat', api_key: '' },
+  ],
+  activeId: 'cloud:deepseek',
   prompt: DEFAULT_AI_PROMPT,
 };
+
+function hostLabel(url) {
+  try {
+    const m = /^https?:\/\/([^/:]+)/.exec(String(url || ''));
+    return m ? m[1] : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function normalizeCloudModel(m, idx) {
+  const baseUrl = String((m && m.base_url) || '').trim();
+  const model = String((m && m.model) || '').trim();
+  const name = String((m && m.name) || '').trim() || hostLabel(baseUrl) || model || `云端模型 ${idx + 1}`;
+  const id = String((m && m.id) || '').trim() || `m-${idx + 1}-${Date.now().toString(36)}`;
+  return { id, name, base_url: baseUrl, model, api_key: String((m && m.api_key) || '') };
+}
 
 function loadAiConfig() {
   try {
@@ -71,14 +89,43 @@ function loadAiConfig() {
       if (ok && data) {
         const obj = JSON.parse(new TextDecoder().decode(data));
         if (obj && typeof obj === 'object') {
-          return Object.assign({}, DEFAULT_AI, obj);
+          if (Array.isArray(obj.models)) {
+            const models = obj.models.map(normalizeCloudModel).filter(m => m.base_url && m.model);
+            const cfg = {
+              models,
+              activeId: typeof obj.activeId === 'string' ? obj.activeId : '',
+              prompt: String(obj.prompt || '').trim() || DEFAULT_AI_PROMPT,
+            };
+            if (!cfg.activeId) cfg.activeId = models.length ? `cloud:${models[0].id}` : 'local:qwen3-0.6b';
+            return cfg;
+          }
+          // 旧格式 { base_url, api_key, model, prompt } -> 迁移成一条云端模型并设为当前
+          const legacyUrl = String(obj.base_url || '').trim();
+          const legacyModel = String(obj.model || '').trim();
+          if (legacyUrl && legacyModel) {
+            const entry = normalizeCloudModel({
+              id: 'default',
+              name: hostLabel(legacyUrl) || legacyModel,
+              base_url: legacyUrl,
+              model: legacyModel,
+              api_key: obj.api_key || '',
+            }, 0);
+            const cfg = {
+              models: [entry],
+              activeId: `cloud:${entry.id}`,
+              prompt: String(obj.prompt || '').trim() || DEFAULT_AI_PROMPT,
+            };
+            saveAiConfig(cfg);
+            return cfg;
+          }
+          return { models: [], activeId: '', prompt: String(obj.prompt || '').trim() || DEFAULT_AI_PROMPT };
         }
       }
     }
   } catch (e) {
     writeLog('ai config load error: ' + e.message);
   }
-  return Object.assign({}, DEFAULT_AI);
+  return { models: DEFAULT_AI.models.map(m => Object.assign({}, m)), activeId: DEFAULT_AI.activeId, prompt: DEFAULT_AI.prompt };
 }
 
 function saveAiConfig(ai) {
@@ -89,6 +136,46 @@ function saveAiConfig(ai) {
   } catch (e) {
     logErr(e);
   }
+}
+
+function aiCloudModels(ai) {
+  const cfg = ai || state.ai || loadAiConfig();
+  return Array.isArray(cfg.models) ? cfg.models : [];
+}
+
+function cloudModelById(ai, id) {
+  return aiCloudModels(ai).find(m => m.id === id) || null;
+}
+
+function parseActiveRef(ref) {
+  const s = String(ref || '');
+  if (s.startsWith('cloud:')) return { kind: 'cloud', id: s.slice(6) };
+  if (s.startsWith('local:')) return { kind: 'local', id: s.slice(6) };
+  return null;
+}
+
+/** 解析当前校对 / 总结使用的模型（云端条目或本地 GGUF），统一成 {kind,id,name,base_url,model,api_key}。 */
+function activeAiModel() {
+  const ai = state.ai || loadAiConfig();
+  const ref = parseActiveRef(ai.activeId);
+  if (ref && ref.kind === 'cloud') {
+    const c = cloudModelById(ai, ref.id);
+    if (c) {
+      return { kind: 'cloud', id: c.id, name: c.name || c.model || '云端模型', base_url: c.base_url, model: c.model, api_key: c.api_key || '' };
+    }
+  }
+  if (ref && ref.kind === 'local') {
+    const m = findLlmModel(ref.id);
+    if (m) {
+      return { kind: 'local', id: m.id, name: m.name, base_url: llmUrl(), model: m.id, api_key: '' };
+    }
+  }
+  const first = aiCloudModels(ai)[0];
+  if (first) {
+    return { kind: 'cloud', id: first.id, name: first.name || first.model || '云端模型', base_url: first.base_url, model: first.model, api_key: first.api_key || '' };
+  }
+  const m = currentLlmModel();
+  return { kind: 'local', id: m.id, name: m.name, base_url: llmUrl(), model: m.id, api_key: '' };
 }
 
 const VAD_MODEL = {
@@ -1987,14 +2074,6 @@ async function llmSetPort(rawPort) {
   state.config.llm = state.config.llm || { model: 'qwen3-0.6b' };
   state.config.llm.port = port;
   saveConfig();
-  // 如果 AI 接口正指向旧端口的本地 LLM，同步改到新端口
-  const ai = state.ai || loadAiConfig();
-  const oldUrl = `http://127.0.0.1:${oldPort}/v1`;
-  if (ai && String(ai.base_url || '').replace(/\/+$/, '') === oldUrl) {
-    ai.base_url = `http://127.0.0.1:${port}/v1`;
-    state.ai = ai;
-    saveAiConfig(ai);
-  }
   ensureLlmCompose();
   state.busy.add('llm:env');
   sendBusy();
@@ -2033,6 +2112,12 @@ async function llmSelectModel(id) {
   state.config.llm = state.config.llm || { model: 'qwen3-0.6b' };
   state.config.llm.model = id;
   saveConfig();
+  {
+    const ai = state.ai || loadAiConfig();
+    ai.activeId = `local:${id}`;
+    state.ai = ai;
+    saveAiConfig(ai);
+  }
   ensureLlmCompose();
   state.busy.add('llm:env');
   sendBusy();
@@ -2093,8 +2178,15 @@ async function llmDeleteModel(id) {
   const m = findLlmModel(id);
   if (!m || state.busy.size) return;
   if ((state.config.llm && state.config.llm.model) === id) {
-    sendToUI({ type: 'toast', text: '该模型是当前选择的模型，请先切换再删除' });
+    sendToUI({ type: 'toast', text: '该模型是当前使用的本地模型，请先切换再删除' });
     return;
+  }
+  {
+    const ai = state.ai || loadAiConfig();
+    if (ai.activeId === `local:${id}`) {
+      sendToUI({ type: 'toast', text: '该模型是当前校对模型，请先切换到其它模型再删除' });
+      return;
+    }
   }
   state.busy.add('llm:model:' + id);
   sendBusy();
@@ -2114,16 +2206,6 @@ async function llmDeleteModel(id) {
   await refreshStats();
 }
 
-function llmApplyToAi() {
-  const m = currentLlmModel();
-  const ai = state.ai || loadAiConfig();
-  ai.base_url = llmUrl();
-  ai.model = m.id;
-  state.ai = ai;
-  saveAiConfig(ai);
-  sendToUI({ type: 'toast', text: `已将 AI 总结接口设为本地 ${m.name}` });
-  refreshStats().catch(logErr);
-}
 
 /* ------------------------------ 状态 ------------------------------ */
 
@@ -2431,12 +2513,33 @@ async function refreshStats() {
         entries: pluginEntries(),
       },
       vadSettings: cfg.vad,
-      ai: {
-        base_url: (state.ai && state.ai.base_url) || '',
-        model: (state.ai && state.ai.model) || '',
-        prompt: (state.ai && state.ai.prompt) || '',
-        has_key: Boolean(state.ai && state.ai.api_key),
-      },
+      ai: (() => {
+        const aiCfg = state.ai || loadAiConfig();
+        const activeAi = activeAiModel();
+        return {
+          activeId: aiCfg.activeId || '',
+          prompt: aiCfg.prompt || DEFAULT_AI_PROMPT,
+          active: activeAi ? {
+            kind: activeAi.kind,
+            id: activeAi.id,
+            name: activeAi.name || activeAi.model || '',
+            base_url: activeAi.base_url || '',
+            model: activeAi.model || '',
+            has_key: Boolean(activeAi.api_key),
+          } : null,
+          models: aiCloudModels(aiCfg).map(m => ({
+            id: m.id,
+            name: m.name || '',
+            base_url: m.base_url || '',
+            model: m.model || '',
+            has_key: Boolean(m.api_key),
+          })),
+          // 兼容旧字段
+          base_url: activeAi ? activeAi.base_url : '',
+          model: activeAi ? activeAi.model : '',
+          has_key: Boolean(activeAi && activeAi.api_key),
+        };
+      })(),
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false },
       correct: { enabled: Boolean(cfg.correct && cfg.correct.enabled) },
@@ -2685,20 +2788,28 @@ function hotwordVocabulary() {
 }
 
 /** OpenAI 兼容 chat/completions 调用，返回 assistant 文本。 */
-async function aiChat(systemPrompt, userText, timeoutSec = 30) {
-  const ai = state.ai || loadAiConfig();
-  if (!ai.base_url || !ai.model) throw new Error('未配置 AI 接口');
-  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(ai.base_url || '');
-  if (!ai.api_key && !isLocal) throw new Error('未配置 API Key');
-  const base = String(ai.base_url).replace(/\/+$/, '');
+async function aiChat(systemPrompt, userText, timeoutSec = 30, temperature = 0.1) {
+  const provider = activeAiModel();
+  if (!provider || !provider.base_url || !provider.model) throw new Error('未配置 AI 模型');
+  if (provider.kind === 'local') {
+    const m = findLlmModel(provider.id);
+    if (!m || !llmModelInstalled(m)) throw new Error('本地模型尚未下载，请先在「AI 校正」里下载');
+    const st = await runCommand([DOCKER, 'inspect', '-f', '{{.State.Status}}', LLM_CONTAINER]);
+    if (st.exitCode !== 0 || st.stdout.trim() !== 'running') {
+      throw new Error('本地 LLM 未启动，请先在「AI 校正」里启动本地运行环境');
+    }
+  } else if (!provider.api_key) {
+    throw new Error('当前云端模型还没有填写 API Key');
+  }
+  const base = String(provider.base_url).replace(/\/+$/, '');
   const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
   const body = JSON.stringify({
-    model: ai.model,
+    model: provider.model,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userText },
     ],
-    temperature: 0.1,
+    temperature,
     stream: false,
   });
   const tmp = GLib.get_tmp_dir();
@@ -2711,7 +2822,7 @@ async function aiChat(systemPrompt, userText, timeoutSec = 30) {
       'curl', '-sS', '--max-time', String(timeoutSec),
       '-o', respPath, '-w', '%{http_code}',
       '-H', 'Content-Type: application/json',
-      '-H', `Authorization: Bearer ${ai.api_key}`,
+      '-H', `Authorization: Bearer ${provider.api_key || ''}`,
       '--data-binary', `@${bodyPath}`,
       url,
     ]);
@@ -2746,12 +2857,12 @@ async function aiChat(systemPrompt, userText, timeoutSec = 30) {
     const msg = (data && data.error && (data.error.message || data.error)) || `HTTP ${httpCode}`;
     throw new Error(String(msg));
   }
+  if (data && data.error) throw new Error(data.error.message || String(data.error));
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string') throw new Error('AI 返回格式异常');
   return content;
 }
 
-/** 转写后的最小纠错；失败时返回空串（调用方保留原文）。 */
 /** 带上限的字符级编辑距离（超过 cap 提前返回 cap+1），用于判断纠错是否改动过大。 */
 function editDistanceCapped(a, b, cap) {
   if (a === b) return 0;
@@ -2813,25 +2924,89 @@ async function aiCorrect(text) {
 /* ---------- AI 总结 ---------- */
 
 function saveAiSettings(payload) {
-  const baseUrl = String(payload.base_url || '').trim();
-  const model = String(payload.model || '').trim();
-  const prompt = String(payload.prompt || '').trim() || DEFAULT_AI_PROMPT;
-  const keyInput = String(payload.api_key || '').trim();
-  if (!baseUrl || !model) {
-    sendToUI({ type: 'toast', text: '请填写 API 地址和模型名' });
-    return;
+  const ai = state.ai || loadAiConfig();
+  if (payload && typeof payload.prompt === 'string') {
+    ai.prompt = payload.prompt.trim() || DEFAULT_AI_PROMPT;
   }
-  const prev = state.ai || loadAiConfig();
-  const ai = {
-    base_url: baseUrl,
-    api_key: keyInput || prev.api_key || '',
-    model,
-    prompt,
-  };
   state.ai = ai;
   saveAiConfig(ai);
   sendToUI({ type: 'toast', text: 'AI 设置已保存' });
   refreshStats().catch(logErr);
+}
+
+function saveCloudModel(payload) {
+  const ai = state.ai || loadAiConfig();
+  const id = String((payload && payload.id) || '').trim();
+  const baseUrl = String((payload && payload.base_url) || '').trim();
+  const model = String((payload && payload.model) || '').trim();
+  const name = String((payload && payload.name) || '').trim();
+  const keyInput = String((payload && payload.api_key) || '').trim();
+  if (!/^https?:\/\//.test(baseUrl)) {
+    sendToUI({ type: 'toast', text: '请填写正确的 Base URL（http:// 或 https:// 开头）' });
+    return;
+  }
+  if (!model) {
+    sendToUI({ type: 'toast', text: '请填写模型名' });
+    return;
+  }
+  if (id) {
+    const entry = cloudModelById(ai, id);
+    if (!entry) {
+      sendToUI({ type: 'toast', text: '找不到要编辑的云端模型' });
+      return;
+    }
+    entry.name = name || entry.name || hostLabel(baseUrl) || model;
+    entry.base_url = baseUrl;
+    entry.model = model;
+    if (keyInput) entry.api_key = keyInput;
+    saveAiConfig(ai);
+    sendToUI({ type: 'toast', text: `已保存云端模型：${entry.name}` });
+  } else {
+    const entry = normalizeCloudModel({ id: `m-${Date.now().toString(36)}`, name, base_url: baseUrl, model, api_key: keyInput }, aiCloudModels(ai).length);
+    ai.models = aiCloudModels(ai).concat([entry]);
+    if (!ai.activeId) ai.activeId = `cloud:${entry.id}`;
+    saveAiConfig(ai);
+    sendToUI({ type: 'toast', text: `已添加云端模型：${entry.name}` });
+  }
+  refreshStats().catch(logErr);
+}
+
+function deleteCloudModel(id) {
+  const ai = state.ai || loadAiConfig();
+  const entry = cloudModelById(ai, id);
+  if (!entry) return;
+  if (ai.activeId === `cloud:${id}`) {
+    sendToUI({ type: 'toast', text: '当前正在使用这个模型，请先切换到其它模型再删除' });
+    return;
+  }
+  ai.models = aiCloudModels(ai).filter(m => m.id !== id);
+  saveAiConfig(ai);
+  sendToUI({ type: 'toast', text: `已删除云端模型：${entry.name}` });
+  refreshStats().catch(logErr);
+}
+
+async function selectAiModel(ref) {
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  const parsed = parseActiveRef(ref);
+  if (!parsed) return;
+  if (parsed.kind === 'local') {
+    await llmSelectModel(parsed.id);
+    return;
+  }
+  const ai = state.ai || loadAiConfig();
+  const entry = cloudModelById(ai, parsed.id);
+  if (!entry) {
+    sendToUI({ type: 'toast', text: '找不到这个云端模型' });
+    return;
+  }
+  ai.activeId = `cloud:${entry.id}`;
+  state.ai = ai;
+  saveAiConfig(ai);
+  sendToUI({ type: 'toast', text: `已切换到 ${entry.name || entry.model}` });
+  await refreshStats();
 }
 
 async function aiSummarize(text) {
@@ -2845,73 +3020,15 @@ async function aiSummarize(text) {
     return;
   }
   const ai = state.ai || loadAiConfig();
-  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(ai.base_url || '');
-  if (!ai.api_key && !isLocal) {
-    sendToUI({ type: 'toast', text: '请先在「AI 校正」页填写 API Key 并保存' });
-    return;
-  }
-  if (!ai.base_url || !ai.model) {
-    sendToUI({ type: 'toast', text: '请先在「AI 校正」页配置 API 地址和模型' });
+  const provider = activeAiModel();
+  if (provider && provider.kind === 'cloud' && !provider.api_key) {
+    sendToUI({ type: 'toast', text: '当前云端模型还没有填写 API Key，请先在「AI 校正」里编辑' });
     return;
   }
   state.busy.add('ai');
   sendBusy();
   try {
-    const base = ai.base_url.replace(/\/+$/, '');
-    const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-    const body = JSON.stringify({
-      model: ai.model,
-      messages: [
-        { role: 'system', content: ai.prompt || DEFAULT_AI_PROMPT },
-        { role: 'user', content },
-      ],
-      temperature: 0.3,
-      stream: false,
-    });
-    const tmp = GLib.get_tmp_dir();
-    const bodyPath = GLib.build_filenamev([tmp, `asr-ai-${Date.now()}.json`]);
-    const respPath = bodyPath.replace(/\.json$/, '.resp');
-    GLib.file_set_contents(bodyPath, body);
-    const r = await runCommand([
-      'curl', '-sS', '--max-time', '180',
-      '-o', respPath, '-w', '%{http_code}',
-      '-H', 'Content-Type: application/json',
-      '-H', `Authorization: Bearer ${ai.api_key}`,
-      '--data-binary', `@${bodyPath}`,
-      url,
-    ]);
-    let respText = '';
-    try {
-      const [ok, data] = GLib.file_get_contents(respPath);
-      if (ok && data) respText = new TextDecoder().decode(data);
-    } catch (e) {
-      /* ignore */
-    }
-    try {
-      Gio.File.new_for_path(bodyPath).delete(null);
-    } catch (e) {
-      /* ignore */
-    }
-    try {
-      Gio.File.new_for_path(respPath).delete(null);
-    } catch (e) {
-      /* ignore */
-    }
-    if (r.exitCode !== 0) throw new Error(lastLine(r.stderr) || 'curl 请求失败');
-    const httpCode = parseInt((r.stdout || '').trim(), 10);
-    let data = null;
-    try {
-      data = JSON.parse(respText);
-    } catch (e) {
-      data = null;
-    }
-    if (!data) throw new Error(`接口返回无法解析（HTTP ${httpCode}）：${respText.slice(0, 200)}`);
-    if (data.error) throw new Error(data.error.message || JSON.stringify(data.error).slice(0, 200));
-    if (Number.isFinite(httpCode) && (httpCode < 200 || httpCode >= 300)) throw new Error(`接口返回 HTTP ${httpCode}`);
-    const choice = data.choices && data.choices[0];
-    const summary = choice && choice.message && choice.message.content;
-    if (!summary || typeof summary !== 'string') throw new Error('接口返回中没有 choices[0].message.content');
-    const result = summary.trim();
+    const result = (await aiChat(ai.prompt || DEFAULT_AI_PROMPT, content, 180, 0.3)).trim();
     await setClipboard(result);
     sendToUI({ type: 'ai:result', text: result });
     sendToUI({ type: 'ai:done', ok: true });
@@ -3701,6 +3818,15 @@ function handleMessage(raw, view) {
     case 'ai:save':
       saveAiSettings(msg);
       break;
+    case 'ai:model:save':
+      saveCloudModel(msg);
+      break;
+    case 'ai:model:delete':
+      deleteCloudModel(msg.id);
+      break;
+    case 'ai:model:select':
+      selectAiModel(msg.ref).catch(logErr);
+      break;
     case 'ai:summarize':
       aiSummarize(msg.text).catch(logErr);
       break;
@@ -3733,9 +3859,6 @@ function handleMessage(raw, view) {
       break;
     case 'llm:cancel':
       cancelModelDownload(msg.id);
-      break;
-    case 'llm:use-for-ai':
-      llmApplyToAi();
       break;
     case 'install-shortcut':
       installShortcut(msg.binding).catch(logErr);
