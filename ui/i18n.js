@@ -324,6 +324,8 @@ const I18N_BACKEND_EXACT = {
     '本地 LLM 已启动': 'Local LLM started',
     '本地 LLM 已停止': 'Local LLM stopped',
     '该模型尚未下载，请先点「下载」': 'Model not downloaded yet — click "Download" first',
+    '模型尚未下载，请先下载模型': 'Model not downloaded yet — download it first',
+    '本地 LLM 容器已启动，模型加载中…': 'Local LLM container started, model still loading…',
     '模型已下载': 'Model downloaded',
     '该模型是当前选择的模型，请先切换再删除': 'This model is selected — switch first, then delete',
     '请输入服务名称': 'Enter a service name',

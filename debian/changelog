@@ -1,3 +1,20 @@
+tux-asr (0.8.1-1) unstable; urgency=medium
+
+  * fix(local-llm): starting the local LLM failed when the container did not
+    exist (image present, container missing) because start only ran
+    "docker start asr-llm":
+    - llmStart now regenerates the compose file and runs
+      "docker compose up -d" (creates the container if missing, starts it if
+      stopped, recreates when the compose config changed)
+    - waits up to 30s for the container to be running and /health to report ok;
+      if the container exits, the last 30 lines of "docker logs" are written to
+      the app Logs page and the toast reports the container state
+    - refuses to start (clear toast + disabled Start button with tooltip) when
+      the selected GGUF model file has not been downloaded
+    - zh/en i18n for the new messages; version 0.8.1
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 15:40:00 +0800
+
 tux-asr (0.8.0-1) unstable; urgency=medium
 
   * Model plugin catalog + dedicated plugins dialog:

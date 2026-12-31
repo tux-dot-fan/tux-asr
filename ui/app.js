@@ -856,7 +856,8 @@ function updateLlmUI() {
   const llm = ui.llm;
   if (!llm) return;
   const busy = ui.busy.size > 0;
-  els.btnLlmStart.disabled = busy || !llm.installed || llm.running;
+  els.btnLlmStart.disabled = busy || !llm.installed || llm.running || !llm.modelInstalled;
+  els.btnLlmStart.title = llm.modelInstalled ? '' : t('该模型尚未下载，请先点「下载」');
   els.btnLlmStop.disabled = busy || !llm.running;
   els.btnLlmInstall.disabled = busy;
   els.btnLlmUninstall.disabled = busy;

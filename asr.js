@@ -1882,10 +1882,58 @@ async function llmUninstallEnv() {
 }
 
 async function llmStart() {
-  const r = await runCommand([DOCKER, 'start', LLM_CONTAINER]);
-  if (r.exitCode === 0) sendToUI({ type: 'toast', text: '本地 LLM 已启动' });
-  else sendToUI({ type: 'toast', text: '启动失败：' + lastLine(r.stderr || r.stdout) });
-  await refreshStats();
+  if (state.busy.size) {
+    sendToUI({ type: 'toast', text: '有任务进行中，请稍候' });
+    return;
+  }
+  const m = currentLlmModel();
+  if (!llmModelInstalled(m)) {
+    sendToUI({ type: 'toast', text: '模型尚未下载，请先下载模型' });
+    return;
+  }
+  state.busy.add('llm:env');
+  sendBusy();
+  try {
+    const compose = ensureLlmCompose();
+    llmLog(`启动本地 LLM（${m.name}）…`);
+    // 用 compose up -d：容器不存在时创建，已存在但停止时启动，compose 配置变化时重建
+    const r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'up', '-d'], llmStreamOnLine);
+    if (r.exitCode !== 0) throw new Error(`compose up 失败（退出码 ${r.exitCode}），请查看日志`);
+    // 等容器进入 running 并加载完模型（最多 30 秒）
+    let status = '';
+    let healthy = false;
+    for (let i = 0; i < 30; i++) {
+      const st = await runCommand([DOCKER, 'inspect', '-f', '{{.State.Status}}', LLM_CONTAINER]);
+      status = st.exitCode === 0 ? st.stdout.trim() : '';
+      if (status === 'exited' || status === 'dead') break;
+      if (status === 'running') {
+        const h = await runCommand(['curl', '-s', '--max-time', '2', LLM_HEALTH_URL]);
+        const hj = h.exitCode === 0 ? parseJson(h.stdout) : null;
+        if (hj && hj.status === 'ok') {
+          healthy = true;
+          break;
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (status === 'running') {
+      llmLog(healthy ? '本地 LLM 已就绪' : '容器已运行，模型仍在加载');
+      sendToUI({ type: 'toast', text: healthy ? '本地 LLM 已启动' : '本地 LLM 容器已启动，模型加载中…' });
+    } else {
+      // 容器没起来：把最近 30 行容器日志写进应用日志，方便排查
+      const logs = await runCommand([DOCKER, 'logs', '--tail', '30', LLM_CONTAINER]);
+      const out = `${logs.stdout || ''}${logs.stderr || ''}`.trim();
+      if (out) for (const line of out.split('\n').slice(-30)) llmLog('  ' + line);
+      throw new Error(`容器未运行（状态：${status || '不存在'}）`);
+    }
+  } catch (e) {
+    llmLog('启动失败：' + (e.message || e));
+    sendToUI({ type: 'toast', text: '启动失败：' + (e.message || e) });
+  } finally {
+    state.busy.delete('llm:env');
+    sendBusy();
+    await refreshStats();
+  }
 }
 
 async function llmStop() {
