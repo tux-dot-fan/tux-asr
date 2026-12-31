@@ -1,3 +1,23 @@
+tux-asr (1.0.0-1) unstable; urgency=medium
+
+  * 1.0.0 — first stable release
+    - Local offline voice input for the Linux desktop: sherpa-onnx ASR in
+      Docker, global shortcut overlay, clipboard + ydotool injection, live
+      preview, history, VAD settings, dependency guidance
+    - Model plugin framework (plugin API v1): built-in + online catalog ASR
+      models and local LLM GGUF models, sha256-verified downloads, model
+      library dialog, installed-only model list with radio switching
+    - Two-box input test: raw ASR result (read-only) + corrected result
+      (replacement dictionary + optional AI correction); conservative
+      correction prompt with edit-distance / refusal guards
+    - AI correction: unified single-selection model list across multiple
+      cloud OpenAI-compatible configs and local llama.cpp models, editable
+      local port, summary prompt, transcript correction toggle
+    - Native GTK4/WebKitGTK packages for Debian/Ubuntu, Fedora, Arch (no
+      bundled runtime, ~174 KB .deb), zh/en UI and docs, reproducible CI
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 19:00:00 +0800
+
 tux-asr (0.11.0-1) unstable; urgency=medium
 
   * feat(ui): redesign the model / AI-correction information architecture
