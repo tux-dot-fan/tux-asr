@@ -1,0 +1,27 @@
+{
+  "apiVersion": 1,
+  "id": "qwen3-1.7b",
+  "kind": "llm-model",
+  "version": "1.0.0",
+  "capabilities": [
+    "local-llm",
+    "qwen3"
+  ],
+  "name": {
+    "zh": "Qwen3-1.7B（Q4_K_M）",
+    "en": "Qwen3-1.7B (Q4_K_M)"
+  },
+  "desc": {
+    "zh": "约 1.03GB，效果更好一些，CPU 速度比 0.6B 慢。",
+    "en": "~1.03GB, a bit better quality, slower than 0.6B on CPU."
+  },
+  "files": [
+    {
+      "path": "Qwen3-1.7B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+      "sizeBytes": 1107409472,
+      "minBytes": 1101004800,
+      "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897"
+    }
+  ]
+}

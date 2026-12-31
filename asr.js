@@ -113,6 +113,8 @@ const PLUGIN_TYPES = ['sense_voice', 'paraformer', 'whisper', 'transducer'];
 
 let BUILTIN_MODELS = [];
 let INSTALLED_PLUGIN_MODELS = [];
+let BUILTIN_LLM_MODELS = [];
+let INSTALLED_LLM_PLUGIN_MODELS = [];
 let PLUGIN_INDEX = null;
 
 function readJsonFile(path) {
@@ -137,15 +139,19 @@ function pluginModelFromManifest(manifest, source, dir) {
     writeLog(`plugin manifest ${id}: unsupported apiVersion ${manifest.apiVersion}`);
     return null;
   }
-  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) return null;
-  if (!PLUGIN_TYPES.includes(manifest.type)) return null;
-  if (manifest.kind && manifest.kind !== 'asr-model') return null;
+  if (!/^[a-z0-9][a-z0-9.-]{0,40}$/.test(id) || id.includes('..')) return null;
+  const kind = String(manifest.kind || 'asr-model');
+  if (kind !== 'asr-model' && kind !== 'llm-model') return null;
+  if (kind === 'asr-model' && !PLUGIN_TYPES.includes(manifest.type)) return null;
   if (!Array.isArray(manifest.files) || !manifest.files.length) return null;
+  if (kind === 'llm-model' && manifest.files.length !== 1) return null;
   const files = [];
   for (const f of manifest.files) {
     const path = String((f && f.path) || '');
     const url = String((f && f.url) || '');
     if (!path || path.startsWith('/') || path.split('/').includes('..')) return null;
+    // LLM 的 GGUF 直接放在 LLM 目录下，只允许单层文件名
+    if (kind === 'llm-model' && path.includes('/')) return null;
     if (!/^https?:\/\//.test(url)) return null;
     files.push({
       path,
@@ -171,14 +177,11 @@ function pluginModelFromManifest(manifest, source, dir) {
   const enName = String(nameObj.en || nameObj.zh || id);
   const zhDesc = String(descObj.zh || '');
   const enDesc = String(descObj.en || '');
-  return {
+  const base = {
     id,
-    kind: 'asr-model',
+    kind,
     version: String(manifest.version || '0.0.0'),
     apiVersion: Number(manifest.apiVersion),
-    type: String(manifest.type),
-    quantization: String(manifest.quantization || 'int8'),
-    hotwords: Boolean(manifest.hotwords),
     capabilities: Array.isArray(manifest.capabilities) ? manifest.capabilities.map(String) : [],
     name: zhName,
     nameEn: enName,
@@ -188,6 +191,21 @@ function pluginModelFromManifest(manifest, source, dir) {
     script,
     plugin: { source, version: String(manifest.version || '0.0.0'), dir: dir || '' },
   };
+  if (kind === 'llm-model') {
+    const f = files[0];
+    return Object.assign(base, {
+      file: f.path,
+      url: f.url,
+      sizeBytes: f.sizeBytes,
+      minBytes: f.minBytes,
+      sha256: f.sha256,
+    });
+  }
+  return Object.assign(base, {
+    type: String(manifest.type),
+    quantization: String(manifest.quantization || 'int8'),
+    hotwords: Boolean(manifest.hotwords),
+  });
 }
 
 function loadBuiltinModels() {
@@ -247,18 +265,28 @@ function allModels() {
   return BUILTIN_MODELS.concat(INSTALLED_PLUGIN_MODELS);
 }
 
+function allLlmModels() {
+  return BUILTIN_LLM_MODELS.concat(INSTALLED_LLM_PLUGIN_MODELS);
+}
+
 function defaultModel() {
   return allModels()[0] || null;
 }
 
+function defaultLlmModel() {
+  return allLlmModels()[0] || null;
+}
+
 function reloadPluginModels() {
-  const builtin = loadBuiltinModels();
-  const builtinIds = new Set(builtin.map(m => m.id));
-  const installed = loadInstalledPluginModels().filter(m => !builtinIds.has(m.id));
-  BUILTIN_MODELS = builtin;
-  INSTALLED_PLUGIN_MODELS = installed;
+  const builtinAll = loadBuiltinModels();
+  const builtinIds = new Set(builtinAll.map(m => m.id));
+  const installedAll = loadInstalledPluginModels().filter(m => !builtinIds.has(m.id));
+  BUILTIN_MODELS = builtinAll.filter(m => m.kind === 'asr-model');
+  BUILTIN_LLM_MODELS = builtinAll.filter(m => m.kind === 'llm-model');
+  INSTALLED_PLUGIN_MODELS = installedAll.filter(m => m.kind === 'asr-model');
+  INSTALLED_LLM_PLUGIN_MODELS = installedAll.filter(m => m.kind === 'llm-model');
   if (state && state.pluginHooks) {
-    const ids = new Set(allModels().map(m => m.id));
+    const ids = new Set(allModels().concat(allLlmModels()).map(m => m.id));
     for (const id of Object.keys(state.pluginHooks)) {
       if (!ids.has(id)) delete state.pluginHooks[id];
     }
@@ -360,8 +388,10 @@ async function fetchPluginIndex() {
 }
 
 function pluginEntries() {
-  const builtinIds = new Set(BUILTIN_MODELS.map(m => m.id));
-  const installed = new Map(INSTALLED_PLUGIN_MODELS.map(m => [m.id, m]));
+  const builtinIds = new Set(allModels().concat(allLlmModels()).map(m => m.id));
+  const installed = new Map();
+  for (const m of INSTALLED_PLUGIN_MODELS) installed.set(m.id, m);
+  for (const m of INSTALLED_LLM_PLUGIN_MODELS) installed.set(m.id, m);
   const out = [];
   const seen = new Set();
   const remote = PLUGIN_INDEX && Array.isArray(PLUGIN_INDEX.plugins) ? PLUGIN_INDEX.plugins : [];
@@ -374,6 +404,7 @@ function pluginEntries() {
     const desc = e.description && typeof e.description === 'object' ? e.description : { zh: e.description || '', en: e.description || '' };
     out.push({
       id,
+      kind: String(e.kind || 'asr-model'),
       name: String(e.name || id),
       version: String(e.version || '0.0.0'),
       desc: String(desc.zh || ''),
@@ -393,11 +424,12 @@ function pluginEntries() {
     if (seen.has(id)) continue;
     out.push({
       id,
+      kind: m.kind || 'asr-model',
       name: m.name,
       version: m.version,
       desc: m.desc,
       descEn: m.descEn,
-      sizeBytes: modelTotalBytes(m),
+      sizeBytes: m.kind === 'llm-model' ? (m.sizeBytes || 0) : modelTotalBytes(m),
       capabilities: m.capabilities || [],
       apiVersion: m.apiVersion,
       compatible: true,
@@ -529,8 +561,9 @@ async function installPlugin(id) {
     reloadPluginModels();
     if (state.pluginHooks) delete state.pluginHooks[modelId];
     await refreshStats();
-    await downloadModel(modelId);
-    const installedModel = findModel(modelId) || model;
+    if (model.kind === 'llm-model') await llmDownloadModel(modelId);
+    else await downloadModel(modelId);
+    const installedModel = findModel(modelId) || findLlmModel(modelId) || model;
     if (model.script) {
       const hook = await loadPluginHook(installedModel);
       if (hook && typeof hook.onInstall === 'function') {
@@ -551,16 +584,23 @@ async function installPlugin(id) {
 async function uninstallPlugin(id) {
   const modelId = String(id || '');
   if (!modelId || state.busy.has('plugin:' + modelId)) return;
-  const m = findModel(modelId);
+  const m = findModel(modelId) || findLlmModel(modelId);
   if (!m || !m.plugin || m.plugin.source !== 'installed') {
     sendToUI({ type: 'toast', text: '只能卸载已安装的插件' });
     return;
   }
   if (!state.config) return;
-  const used = state.config.services.filter(s => (s.model || 'sense-voice') === modelId);
-  if (used.length) {
-    sendToUI({ type: 'toast', text: `插件正被服务「${used.map(s => s.name).join('、')}」使用，请先切换模型` });
-    return;
+  if (m.kind === 'llm-model') {
+    if (state.config.llm && state.config.llm.model === modelId) {
+      sendToUI({ type: 'toast', text: '该模型是当前选择的本地 LLM，请先切换再卸载' });
+      return;
+    }
+  } else {
+    const used = state.config.services.filter(s => (s.model || 'sense-voice') === modelId);
+    if (used.length) {
+      sendToUI({ type: 'toast', text: `插件正被服务「${used.map(s => s.name).join('、')}」使用，请先切换模型` });
+      return;
+    }
   }
   const log = msg => {
     writeLog(`[plugin ${modelId}] ${msg}`);
@@ -571,11 +611,15 @@ async function uninstallPlugin(id) {
   try {
     const hook = state.pluginHooks && state.pluginHooks[modelId];
     if (hook && typeof hook.onUninstall === 'function') await hook.onUninstall(pluginCtx(m));
-    const dirs = new Set();
-    for (const f of m.files) dirs.add(GLib.path_get_dirname(f.path));
-    for (const d of dirs) {
-      if (!d || d === '.' || d.includes('..') || d.startsWith('/')) continue;
-      await runCommand(['rm', '-rf', GLib.build_filenamev([SHARED_MODELS_DIR, d])]);
+    if (m.kind === 'llm-model') {
+      await runCommand(['rm', '-f', llmModelPath(m)]);
+    } else {
+      const dirs = new Set();
+      for (const f of m.files) dirs.add(GLib.path_get_dirname(f.path));
+      for (const d of dirs) {
+        if (!d || d === '.' || d.includes('..') || d.startsWith('/')) continue;
+        await runCommand(['rm', '-rf', GLib.build_filenamev([SHARED_MODELS_DIR, d])]);
+      }
     }
     await runCommand(['rm', '-rf', GLib.build_filenamev([USER_PLUGIN_DIR, modelId])]);
     if (state.pluginHooks) delete state.pluginHooks[modelId];
@@ -591,27 +635,6 @@ async function uninstallPlugin(id) {
     await refreshStats();
   }
 }
-
-const LLM_MODELS = [
-  {
-    id: 'qwen3-0.6b',
-    name: 'Qwen3-0.6B（Q4_K_M）',
-    file: 'Qwen3-0.6B-Q4_K_M.gguf',
-    url: 'https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf',
-    sizeBytes: 396705472,
-    minBytes: 380 * 1024 * 1024,
-    desc: '约 378MB，CPU 速度快，适合摘要/改写/问答等简单任务。',
-  },
-  {
-    id: 'qwen3-1.7b',
-    name: 'Qwen3-1.7B（Q4_K_M）',
-    file: 'Qwen3-1.7B-Q4_K_M.gguf',
-    url: 'https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf',
-    sizeBytes: 1107409472,
-    minBytes: 1050 * 1024 * 1024,
-    desc: '约 1.03GB，效果更好一些，CPU 速度比 0.6B 慢。',
-  },
-];
 
 /* ------------------------------ 基础工具 ------------------------------ */
 
@@ -1694,6 +1717,7 @@ async function ensureLlmFiles(m, log, progress, ctrl) {
     url: m.url,
     sizeBytes: m.sizeBytes,
     minBytes: m.minBytes,
+    sha256: m.sha256 || '',
   }], log, progress, ctrl || getDownloadCtrl(m.id));
 }
 
@@ -1734,12 +1758,27 @@ function cancelModelDownload(id) {
 /* ------------------------------ 本地 LLM（llama.cpp + GGUF） ------------------------------ */
 
 function findLlmModel(id) {
-  return LLM_MODELS.find(m => m.id === id) || null;
+  return allLlmModels().find(m => m.id === id) || null;
 }
 
 function currentLlmModel() {
   const id = (state.config && state.config.llm && state.config.llm.model) || 'qwen3-0.6b';
-  return findLlmModel(id) || LLM_MODELS[0];
+  return findLlmModel(id) || defaultLlmModel() || {
+    id: 'qwen3-0.6b',
+    name: 'Qwen3-0.6B（Q4_K_M）',
+    nameEn: 'Qwen3-0.6B (Q4_K_M)',
+    file: 'Qwen3-0.6B-Q4_K_M.gguf',
+    url: '',
+    sizeBytes: 0,
+    minBytes: 1,
+    sha256: '',
+    desc: '',
+    descEn: '',
+    version: '',
+    kind: 'llm-model',
+    files: [],
+    plugin: { source: 'builtin', version: '', dir: '' },
+  };
 }
 
 function llmModelPath(m) {
@@ -2230,11 +2269,15 @@ async function refreshStats() {
       model: llmModel.id,
       modelName: llmModel.name,
       modelInstalled: llmModelInstalled(llmModel),
-      models: LLM_MODELS.map(m => ({
+      models: allLlmModels().map(m => ({
         id: m.id,
         name: m.name,
+        nameEn: m.nameEn || m.name,
         file: m.file,
         desc: m.desc || '',
+        descEn: m.descEn || '',
+        version: m.version || '',
+        source: m.plugin ? m.plugin.source : 'builtin',
         totalBytes: m.sizeBytes || m.minBytes || 0,
         installed: llmModelInstalled(m),
         selected: llmModel.id === m.id,

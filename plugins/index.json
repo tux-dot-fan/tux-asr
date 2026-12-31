@@ -90,6 +90,42 @@
       ],
       "manifest": "zipformer-zh.json",
       "manifestSha256": "595fbae602125d086d00a4283c64cc615d77da9000774ad94b22dcfcba31020f"
+    },
+    {
+      "id": "qwen3-0.6b",
+      "kind": "llm-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Qwen3-0.6B（Q4_K_M）",
+      "description": {
+        "zh": "约 378MB，CPU 速度快，适合摘要/改写/问答等简单任务。",
+        "en": "~378MB, fast on CPU, good for summarising / rewriting / simple Q&A."
+      },
+      "sizeBytes": 396705472,
+      "capabilities": [
+        "local-llm",
+        "qwen3"
+      ],
+      "manifest": "qwen3-0.6b.json",
+      "manifestSha256": "d7643d7d7720acdac9e1737e342485d481cc3e49fec72564ae9493a2933315f4"
+    },
+    {
+      "id": "qwen3-1.7b",
+      "kind": "llm-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Qwen3-1.7B（Q4_K_M）",
+      "description": {
+        "zh": "约 1.03GB，效果更好一些，CPU 速度比 0.6B 慢。",
+        "en": "~1.03GB, a bit better quality, slower than 0.6B on CPU."
+      },
+      "sizeBytes": 1107409472,
+      "capabilities": [
+        "local-llm",
+        "qwen3"
+      ],
+      "manifest": "qwen3-1.7b.json",
+      "manifestSha256": "b64cc398eab0cf3d73737001e29f0ce1f1b85083f69f56ad82aacef738c86b1e"
     }
   ]
 }

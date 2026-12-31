@@ -68,13 +68,43 @@
 
 字段说明：
 
-- `type`：`sense_voice` / `paraformer` / `whisper` / `transducer`（对应 `template/app.py` 支持的四种 sherpa-onnx 解码方式；`env` 由应用按 type 自动生成）。
-- `files[].path`：相对共享模型目录 `~/.local/share/asr-app/models/` 的路径，不允许 `..` 或绝对路径。
+- `kind`：`asr-model`（识别模型，默认）或 `llm-model`（本地 llama.cpp 的 GGUF 模型，见下）。
+- `type`：仅 `asr-model` 需要，`sense_voice` / `paraformer` / `whisper` / `transducer`（对应 `template/app.py` 支持的四种 sherpa-onnx 解码方式；`env` 由应用按 type 自动生成）。
+- `files[].path`：`asr-model` 下是相对共享模型目录 `~/.local/share/asr-app/models/` 的路径，不允许 `..` 或绝对路径；`llm-model` 下是单个文件名（不能带 `/`），落在 `~/.local/share/asr-app/llm/`。
 - `minBytes`：完整性下限（下载后小于它直接报错，可避免 404 页面被当成模型文件）。
 - `sizeBytes`：显示用的大小；下载进度也用它做除数。
 - `sha256`：可选；有就在下载完成后校验，不匹配删除重下。
 - `hotwords`：只有 `transducer` 模型支持解码期热词（词典里的纯汉字词条会同步成 `hotwords.txt`）。
 - `script`（可选，见下）。
+
+### `llm-model`（本地 LLM）清单
+
+本地 LLM 模型（Qwen3 GGUF）也是插件，只是 `kind` 不同：
+
+```json
+{
+  "apiVersion": 1,
+  "id": "qwen3-0.6b",
+  "kind": "llm-model",
+  "version": "1.0.0",
+  "capabilities": ["local-llm", "qwen3"],
+  "name": { "zh": "Qwen3-0.6B（Q4_K_M）", "en": "Qwen3-0.6B (Q4_K_M)" },
+  "desc": { "zh": "…", "en": "…" },
+  "files": [
+    {
+      "path": "Qwen3-0.6B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/…/Qwen3-0.6B-Q4_K_M.gguf",
+      "sizeBytes": 396705472,
+      "minBytes": 377487360,
+      "sha256": "…"
+    }
+  ]
+}
+```
+
+- `files` 必须恰好 1 项，`path` 只能是文件名（下载到 `~/.local/share/asr-app/llm/<path>`）。
+- 应用在「AI 校正」页的 **LLM 插件** 卡片里列出这类条目，可安装 / 更新 / 卸载；模型列表里带「插件」标签。
+- 本地 LLM 插件目前不支持脚本钩子（`script` 仅对 `asr-model` 生效）。
 
 ## 可选脚本钩子（`plugin.js`）
 

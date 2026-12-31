@@ -164,6 +164,33 @@ MODELS = [
         ],
     },
 ]
+LLM_MODELS = [
+    {
+        "id": "qwen3-0.6b",
+        "name": {"zh": "Qwen3-0.6B（Q4_K_M）", "en": "Qwen3-0.6B (Q4_K_M)"},
+        "file": "Qwen3-0.6B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
+        "minBytes": 360 * 1024 * 1024,
+        "capabilities": ["local-llm", "qwen3"],
+        "desc": {
+            "zh": "约 378MB，CPU 速度快，适合摘要/改写/问答等简单任务。",
+            "en": "~378MB, fast on CPU, good for summarising / rewriting / simple Q&A.",
+        },
+    },
+    {
+        "id": "qwen3-1.7b",
+        "name": {"zh": "Qwen3-1.7B（Q4_K_M）", "en": "Qwen3-1.7B (Q4_K_M)"},
+        "file": "Qwen3-1.7B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+        "minBytes": 1050 * 1024 * 1024,
+        "capabilities": ["local-llm", "qwen3"],
+        "desc": {
+            "zh": "约 1.03GB，效果更好一些，CPU 速度比 0.6B 慢。",
+            "en": "~1.03GB, a bit better quality, slower than 0.6B on CPU.",
+        },
+    },
+]
+
 
 def http_get(url: str, dest: str | None = None, timeout: int = 60) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -321,6 +348,47 @@ def main() -> None:
             }
         )
         print(f"{spec['id']}: {len(files)} files, {sum(f['sizeBytes'] for f in files)} bytes")
+
+    for spec in LLM_MODELS:
+        size, sha = resolve_file(spec["url"])
+        if size < spec["minBytes"]:
+            raise SystemExit(f"{spec['id']}: real size {size} < minBytes {spec['minBytes']}")
+        manifest = {
+            "apiVersion": 1,
+            "id": spec["id"],
+            "kind": "llm-model",
+            "version": "1.0.0",
+            "capabilities": spec["capabilities"],
+            "name": spec["name"],
+            "desc": spec["desc"],
+            "files": [
+                {
+                    "path": spec["file"],
+                    "url": spec["url"],
+                    "sizeBytes": size,
+                    "minBytes": spec["minBytes"],
+                    "sha256": sha,
+                }
+            ],
+        }
+        raw = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        with open(os.path.join(PLUGIN_DIR, spec["id"] + ".json"), "wb") as fh:
+            fh.write(raw)
+        index_entries.append(
+            {
+                "id": spec["id"],
+                "kind": "llm-model",
+                "apiVersion": 1,
+                "version": manifest["version"],
+                "name": spec["name"]["zh"],
+                "description": spec["desc"],
+                "sizeBytes": size,
+                "capabilities": spec["capabilities"],
+                "manifest": spec["id"] + ".json",
+                "manifestSha256": sha256_bytes(raw),
+            }
+        )
+        print(f"{spec['id']}: 1 file, {size} bytes")
 
     index = {
         "apiVersion": 1,

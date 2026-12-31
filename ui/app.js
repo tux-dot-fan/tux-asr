@@ -39,6 +39,10 @@ const els = {
   pluginStatus: $('plugin-status'),
   pluginHint: $('plugin-hint'),
   btnPluginsRefresh: $('btn-plugins-refresh'),
+  llmPluginList: $('llm-plugin-list'),
+  llmPluginStatus: $('llm-plugin-status'),
+  llmPluginHint: $('llm-plugin-hint'),
+  btnLlmPluginsRefresh: $('btn-llm-plugins-refresh'),
   modelList: $('model-list'),
   modelsHint: $('models-hint'),
   vadHint: $('vad-hint'),
@@ -496,39 +500,42 @@ function renderModels() {
 
 /* ---------- 插件 / 模型源 ---------- */
 
-function renderPlugins(plugins) {
-  if (!plugins || !els.pluginList) return;
-  ui.plugins = plugins;
+function renderPluginGroup(plugins, entries, group, g) {
+  if (!g || !g.list) return;
   const sig = JSON.stringify([
     plugins.ok, plugins.fetching, plugins.error, plugins.indexUrl,
-    plugins.entries.map((e) => [e.id, e.version, e.installed, e.installedVersion, e.updatable, e.compatible, e.busy]),
+    entries.map((e) => [e.id, e.kind, e.version, e.installed, e.installedVersion, e.updatable, e.compatible, e.busy]),
   ]);
-  if (sig === ui.pluginsSig) return;
-  ui.pluginsSig = sig;
+  if (ui[group + 'Sig'] === sig) return;
+  ui[group + 'Sig'] = sig;
 
-  els.btnPluginsRefresh.disabled = Boolean(plugins.fetching);
-  els.btnPluginsRefresh.textContent = plugins.fetching ? t('检查中…') : t('检查更新');
-  els.pluginHint.textContent = t('清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。', {
-    url: plugins.indexUrl || '—',
-  });
+  if (g.btn) {
+    g.btn.disabled = Boolean(plugins.fetching);
+    g.btn.textContent = plugins.fetching ? t('检查中…') : t('检查更新');
+  }
+  if (g.hint) {
+    g.hint.textContent = t('清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。', {
+      url: plugins.indexUrl || '—',
+    });
+  }
 
   const parts = [];
   if (plugins.fetching && !plugins.ok) parts.push(t('正在获取插件清单…'));
-  else if (plugins.ok) parts.push(t('清单已获取（{n} 个可用插件）', { n: plugins.entries.length }));
+  else if (plugins.ok) parts.push(t('清单已获取（{n} 个可用插件）', { n: entries.length }));
   else if (plugins.error) parts.push(t('清单获取失败：{err}；下面显示的是缓存 / 已安装插件', { err: plugins.error }));
-  els.pluginStatus.textContent = parts.join(' ') || '—';
+  if (g.status) g.status.textContent = parts.join(' ') || '—';
 
-  els.pluginList.textContent = '';
-  if (!plugins.entries.length) {
+  g.list.textContent = '';
+  if (!entries.length) {
     const empty = document.createElement('p');
     empty.className = 'hint';
     empty.style.margin = '0';
     empty.textContent = t('清单里暂无可用插件');
-    els.pluginList.appendChild(empty);
+    g.list.appendChild(empty);
     return;
   }
 
-  for (const e of plugins.entries) {
+  for (const e of entries) {
     const item = document.createElement('div');
     item.className = 'model-item';
     item.dataset.id = e.id;
@@ -607,8 +614,20 @@ function renderPlugins(plugins) {
       actions.appendChild(note);
     }
     if (actions.childNodes.length) item.appendChild(actions);
-    els.pluginList.appendChild(item);
+    g.list.appendChild(item);
   }
+}
+
+function renderPlugins(plugins) {
+  if (!plugins || !els.pluginList) return;
+  ui.plugins = plugins;
+  const all = plugins.entries || [];
+  renderPluginGroup(plugins, all.filter((e) => e.kind !== 'llm-model'), 'plugins', {
+    list: els.pluginList, status: els.pluginStatus, hint: els.pluginHint, btn: els.btnPluginsRefresh,
+  });
+  renderPluginGroup(plugins, all.filter((e) => e.kind === 'llm-model'), 'llmPlugins', {
+    list: els.llmPluginList, status: els.llmPluginStatus, hint: els.llmPluginHint, btn: els.btnLlmPluginsRefresh,
+  });
 }
 
 /* ---------- 本地 LLM ---------- */
@@ -627,7 +646,7 @@ function renderLlm() {
     const p = ui.progress[k];
     return [k, p.file, Math.round((p.downloaded / (p.total || 1)) * 100), Boolean(p.paused)];
   }));
-  const sig = JSON.stringify(llm.models.map((m) => [m.id, m.installed, m.selected])) + '|' + JSON.stringify([...ui.busy].sort()) + '|' + progSig;
+  const sig = JSON.stringify(llm.models.map((m) => [m.id, m.source, m.version, m.installed, m.selected])) + '|' + JSON.stringify([...ui.busy].sort()) + '|' + progSig;
   if (sig === ui.llmSig) return;
   ui.llmSig = sig;
   els.llmModelList.textContent = '';
@@ -655,7 +674,15 @@ function renderLlm() {
     main.className = 'model-main';
     const title = document.createElement('div');
     title.className = 'model-title';
-    title.appendChild(document.createTextNode(m.name));
+    const llmLabel = (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
+    title.appendChild(document.createTextNode(llmLabel));
+    if (m.source === 'installed') {
+      const bPlugin = document.createElement('span');
+      bPlugin.className = 'badge plugin';
+      bPlugin.textContent = t('插件');
+      bPlugin.title = t('通过插件清单安装的模型') + (m.version ? ` v${m.version}` : '');
+      title.appendChild(bPlugin);
+    }
     const b = document.createElement('span');
     if (m.installed) {
       b.className = 'badge running';
@@ -741,7 +768,7 @@ function renderLlm() {
     body.hidden = !expanded;
     const desc = document.createElement('p');
     desc.className = 'model-desc';
-    desc.textContent = tModelDesc(m.id, m.desc);
+    desc.textContent = (i18nLang() === 'en' && m.descEn) ? m.descEn : tModelDesc(m.id, m.desc);
     body.appendChild(desc);
     const files = document.createElement('ul');
     files.className = 'model-files';
@@ -1317,6 +1344,8 @@ els.btnVadApply.addEventListener('click', () => {
 
 els.btnPluginsRefresh.addEventListener('click', () => native('plugins:refresh'));
 
+els.btnLlmPluginsRefresh.addEventListener('click', () => native('plugins:refresh'));
+
 els.btnDepFix.addEventListener('click', () => native('deps:fix'));
 
 els.btnDepCopy.addEventListener('click', () => {
@@ -1433,6 +1462,7 @@ document.addEventListener('asr-lang-change', () => {
   ui.modelsSig = '';
   ui.llmSig = '';
   ui.pluginsSig = '';
+  ui.llmPluginsSig = '';
   if (ui.lastStats) {
     // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
     onStats(ui.lastStats);

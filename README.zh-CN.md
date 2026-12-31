@@ -154,6 +154,7 @@
 - 请求用 `curl` 发送，结果为空、HTTP 非 2xx 或返回 `error` 时会在页面提示失败原因
 - **转写智能纠错**（AI 面板里的卡片）：打开后每次最终转写都会按最小修正提示词发给同一接口（纠同音错字、术语、标点，不许改写）；词典词条作为词汇表一起给模型；回复超过原文约 3 倍直接丢弃，避免模型乱扩写；失败时保留原文。开启后每次多等 0.5–2 秒
 - 本地接口：用 `llama.cpp` 容器（`ghcr.io/ggml-org/llama.cpp:server`，`127.0.0.1:8080`）跑 `Qwen3-0.6B`（约 378 MB）或 `Qwen3-1.7B`（约 1.03 GB），再点「设为 AI 接口」一键切换
+- **本地 LLM 模型同样插件化**（同一份 `plugins/index.json` 里的 `kind: "llm-model"`，单个 GGUF 文件带大小 + sha256）：GGUF 模型列表里已装插件带「插件」标签，下方 **LLM 插件** 卡片列出在线条目，可检查更新 / 安装 / 更新 / 卸载；当前选中的本地 LLM 会被拒绝卸载
 
 ### 快捷键 / Overlay
 - 在 GNOME 自定义快捷键中注册一条命令（`gsettings`，默认 `<Super><Alt>a`），命令为 `overlay-toggle.sh`
@@ -211,16 +212,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.6.0-1_all.deb
+sudo apt install ./tux-asr_0.7.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.6.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.7.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.6.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.7.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.6.0.tar.gz && cd tux-asr-0.6.0 && ./launch.sh
+tar -xzf tux-asr-0.7.0.tar.gz && cd tux-asr-0.7.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -235,7 +236,7 @@ tar -xzf tux-asr-0.6.0.tar.gz && cd tux-asr-0.6.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **156 KB**（`tux-asr_0.6.0-1_all.deb`），`.rpm` 168 KB，Arch 包 157 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **156 KB**（`tux-asr_0.7.0-1_all.deb`），`.rpm` 168 KB，Arch 包 157 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -243,7 +244,7 @@ tar -xzf tux-asr-0.6.0.tar.gz && cd tux-asr-0.6.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.6.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.7.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

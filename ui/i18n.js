@@ -282,9 +282,11 @@ const I18N_STRINGS = {
     "更新": "Update",
     "安装": "Install",
     "卸载插件": "Uninstall plugin",
+    "LLM 插件": "LLM plugins",
     "该插件需要更新的应用版本（插件 API v{n}，当前 v{cur}）": "This plugin needs a newer app (plugin API v{n}, current v{cur})",
     "插件清单里没有这个插件": "No such plugin in the index",
     "只能卸载已安装的插件": "Only installed plugins can be uninstalled",
+    "该模型是当前选择的本地 LLM，请先切换再卸载": "This is the selected local LLM — switch to another model before uninstalling",
   },
 };
 

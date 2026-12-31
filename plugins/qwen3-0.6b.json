@@ -1,0 +1,27 @@
+{
+  "apiVersion": 1,
+  "id": "qwen3-0.6b",
+  "kind": "llm-model",
+  "version": "1.0.0",
+  "capabilities": [
+    "local-llm",
+    "qwen3"
+  ],
+  "name": {
+    "zh": "Qwen3-0.6B（Q4_K_M）",
+    "en": "Qwen3-0.6B (Q4_K_M)"
+  },
+  "desc": {
+    "zh": "约 378MB，CPU 速度快，适合摘要/改写/问答等简单任务。",
+    "en": "~378MB, fast on CPU, good for summarising / rewriting / simple Q&A."
+  },
+  "files": [
+    {
+      "path": "Qwen3-0.6B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
+      "sizeBytes": 396705472,
+      "minBytes": 377487360,
+      "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
+    }
+  ]
+}

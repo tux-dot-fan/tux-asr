@@ -153,6 +153,7 @@ The **AI correction** page merges the OpenAI-compatible endpoint settings, the s
 - Requests use `curl`; an empty result, non-2xx HTTP status or an `error` field surfaces the failure reason in the UI
 - **Transcript correction** (card in the AI panel): when enabled, every final transcript is sent to the same endpoint with a minimal-fix prompt (homophones, terms, punctuation; never rewrite); the dictionary entries are passed as the vocabulary, and a reply longer than ~3× the input is discarded so a chatty model cannot rewrite your text. Failures fall back to the raw transcript. Adds 0.5–2 s when on
 - Local endpoint: run `Qwen3-0.6B` (~378 MB) or `Qwen3-1.7B` (~1.03 GB) through the `llama.cpp` container (`ghcr.io/ggml-org/llama.cpp:server`, `127.0.0.1:8080`) and click "Use as AI endpoint"
+- **Local LLM models are plugins too** (`kind: "llm-model"` in the same `plugins/index.json`, single GGUF file with size + sha256): the GGUF list shows a "Plugin" badge for installed ones, and the **LLM plugins** card below it lists online entries with check-for-updates / install / update / uninstall, exactly like the ASR model plugins; uninstalling refuses while the model is the selected local LLM
 
 ### Shortcut / Overlay
 - Registers a command in GNOME custom shortcuts (`gsettings`, default `<Super><Alt>a`) running `overlay-toggle.sh`
@@ -209,16 +210,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.6.0-1_all.deb
+sudo apt install ./tux-asr_0.7.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.6.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.7.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.6.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.7.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-0.6.0.tar.gz && cd tux-asr-0.6.0 && ./launch.sh
+tar -xzf tux-asr-0.7.0.tar.gz && cd tux-asr-0.7.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -233,7 +234,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~156 KB package is an advantage
 
-The `.deb` is **156 KB** (`tux-asr_0.6.0-1_all.deb`), the `.rpm` 168 KB, the Arch package 157 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **156 KB** (`tux-asr_0.7.0-1_all.deb`), the `.rpm` 168 KB, the Arch package 157 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -241,7 +242,7 @@ The `.deb` is **156 KB** (`tux-asr_0.6.0-1_all.deb`), the `.rpm` 168 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_0.6.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_0.7.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
