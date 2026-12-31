@@ -35,6 +35,10 @@ const els = {
   btnDepYdotoolFix: $('btn-dep-ydotool-fix'),
   btnDepYdotoolCopy: $('btn-dep-ydotool-copy'),
   depYdotoolNote: $('dep-ydotool-note'),
+  pluginList: $('plugin-list'),
+  pluginStatus: $('plugin-status'),
+  pluginHint: $('plugin-hint'),
+  btnPluginsRefresh: $('btn-plugins-refresh'),
   modelList: $('model-list'),
   modelsHint: $('models-hint'),
   vadHint: $('vad-hint'),
@@ -318,7 +322,7 @@ function renderModels() {
     const p = ui.progress[k];
     return [k, p.file, Math.round((p.downloaded / (p.total || 1)) * 100), Math.round(p.downloaded / 1048576), Boolean(p.paused)];
   }));
-  const sig = JSON.stringify(ui.models.map((m) => [m.id, m.installed, m.selected, m.usedBy, m.files.map((f) => f.installed)])) + '|' + busySig + '|' + progSig;
+  const sig = JSON.stringify(ui.models.map((m) => [m.id, m.source, m.version, m.installed, m.selected, m.usedBy, m.files.map((f) => f.installed)])) + '|' + busySig + '|' + progSig;
   if (sig === ui.modelsSig) return;
   ui.modelsSig = sig;
   els.modelList.textContent = '';
@@ -347,7 +351,15 @@ function renderModels() {
     main.className = 'model-main';
     const title = document.createElement('div');
     title.className = 'model-title';
-    title.appendChild(document.createTextNode(m.name));
+    const modelLabel = (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
+    title.appendChild(document.createTextNode(modelLabel));
+    if (m.source === 'installed') {
+      const bPlugin = document.createElement('span');
+      bPlugin.className = 'badge plugin';
+      bPlugin.textContent = t('插件');
+      bPlugin.title = t('通过插件清单安装的模型') + (m.version ? ` v${m.version}` : '');
+      title.appendChild(bPlugin);
+    }
     const bDownloaded = document.createElement('span');
     if (m.installed) {
       bDownloaded.className = 'badge running';
@@ -439,7 +451,7 @@ function renderModels() {
 
     const desc = document.createElement('p');
     desc.className = 'model-desc';
-    desc.textContent = tModelDesc(m.id, m.desc);
+    desc.textContent = (i18nLang() === 'en' && m.descEn) ? m.descEn : tModelDesc(m.id, m.desc);
     body.appendChild(desc);
 
     const files = document.createElement('ul');
@@ -479,6 +491,123 @@ function renderModels() {
     body.appendChild(actions);
     item.appendChild(body);
     els.modelList.appendChild(item);
+  }
+}
+
+/* ---------- 插件 / 模型源 ---------- */
+
+function renderPlugins(plugins) {
+  if (!plugins || !els.pluginList) return;
+  ui.plugins = plugins;
+  const sig = JSON.stringify([
+    plugins.ok, plugins.fetching, plugins.error, plugins.indexUrl,
+    plugins.entries.map((e) => [e.id, e.version, e.installed, e.installedVersion, e.updatable, e.compatible, e.busy]),
+  ]);
+  if (sig === ui.pluginsSig) return;
+  ui.pluginsSig = sig;
+
+  els.btnPluginsRefresh.disabled = Boolean(plugins.fetching);
+  els.btnPluginsRefresh.textContent = plugins.fetching ? t('检查中…') : t('检查更新');
+  els.pluginHint.textContent = t('清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。', {
+    url: plugins.indexUrl || '—',
+  });
+
+  const parts = [];
+  if (plugins.fetching && !plugins.ok) parts.push(t('正在获取插件清单…'));
+  else if (plugins.ok) parts.push(t('清单已获取（{n} 个可用插件）', { n: plugins.entries.length }));
+  else if (plugins.error) parts.push(t('清单获取失败：{err}；下面显示的是缓存 / 已安装插件', { err: plugins.error }));
+  els.pluginStatus.textContent = parts.join(' ') || '—';
+
+  els.pluginList.textContent = '';
+  if (!plugins.entries.length) {
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.style.margin = '0';
+    empty.textContent = t('清单里暂无可用插件');
+    els.pluginList.appendChild(empty);
+    return;
+  }
+
+  for (const e of plugins.entries) {
+    const item = document.createElement('div');
+    item.className = 'model-item';
+    item.dataset.id = e.id;
+
+    const head = document.createElement('div');
+    head.className = 'model-head';
+    const main = document.createElement('div');
+    main.className = 'model-main';
+
+    const title = document.createElement('div');
+    title.className = 'model-title';
+    title.appendChild(document.createTextNode(e.name));
+    const bInstalled = document.createElement('span');
+    if (e.installed) {
+      bInstalled.className = 'badge running';
+      bInstalled.textContent = t('已安装 v{ver}', { ver: e.installedVersion || e.version });
+    } else {
+      bInstalled.className = 'badge missing';
+      bInstalled.textContent = t('未安装');
+    }
+    title.appendChild(bInstalled);
+    if (e.updatable) {
+      const bUp = document.createElement('span');
+      bUp.className = 'badge selected';
+      bUp.textContent = t('可更新 → v{ver}', { ver: e.version });
+      title.appendChild(bUp);
+    }
+    if (!e.compatible) {
+      const bInc = document.createElement('span');
+      bInc.className = 'badge missing';
+      bInc.textContent = t('需要更新应用');
+      title.appendChild(bInc);
+    }
+    main.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    const metaParts = [`v${e.version}`, fmtBytes(e.sizeBytes), `API v${e.apiVersion}`];
+    if (e.capabilities && e.capabilities.length) metaParts.push(e.capabilities.join(', '));
+    meta.textContent = metaParts.join(' · ');
+    main.appendChild(meta);
+    head.appendChild(main);
+    item.appendChild(head);
+
+    const desc = document.createElement('p');
+    desc.className = 'model-desc';
+    desc.textContent = (i18nLang() === 'en' && e.descEn) ? e.descEn : (e.desc || '');
+    item.appendChild(desc);
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    actions.style.marginTop = '8px';
+    if (e.compatible && (!e.installed || e.updatable)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn primary';
+      b.textContent = e.busy ? t('处理中…') : (e.updatable ? t('更新') : t('安装'));
+      b.disabled = ui.busy.size > 0 || e.busy;
+      b.addEventListener('click', () => native('plugin:install', { id: e.id }));
+      actions.appendChild(b);
+    }
+    if (e.installed) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn danger';
+      b.textContent = t('卸载插件');
+      b.disabled = ui.busy.size > 0 || e.busy;
+      b.addEventListener('click', () => native('plugin:uninstall', { id: e.id }));
+      actions.appendChild(b);
+    }
+    if (!e.compatible) {
+      const note = document.createElement('span');
+      note.className = 'hint';
+      note.style.margin = '0';
+      note.textContent = t('该插件需要更新的应用版本（插件 API v{n}，当前 v{cur}）', { n: e.apiVersion, cur: plugins.apiVersion });
+      actions.appendChild(note);
+    }
+    if (actions.childNodes.length) item.appendChild(actions);
+    els.pluginList.appendChild(item);
   }
 }
 
@@ -937,6 +1066,7 @@ function onStats(msg) {
   }
 
   renderDeps(msg.deps);
+  renderPlugins(msg.plugins);
 
   // Docker 不可用时，侧栏状态胶囊直接说明原因（否则只显示服务已停止，用户不知道是 Docker 的问题）
   if (msg.deps && msg.deps.docker && !msg.deps.docker.ok) {
@@ -1185,6 +1315,8 @@ els.btnVadApply.addEventListener('click', () => {
   });
 });
 
+els.btnPluginsRefresh.addEventListener('click', () => native('plugins:refresh'));
+
 els.btnDepFix.addEventListener('click', () => native('deps:fix'));
 
 els.btnDepCopy.addEventListener('click', () => {
@@ -1300,6 +1432,7 @@ document.addEventListener('asr-lang-change', () => {
   ui.serviceSig = '';
   ui.modelsSig = '';
   ui.llmSig = '';
+  ui.pluginsSig = '';
   if (ui.lastStats) {
     // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
     onStats(ui.lastStats);
@@ -1307,6 +1440,7 @@ document.addEventListener('asr-lang-change', () => {
     renderServices();
     renderModels();
     renderLlm();
+    renderPlugins(ui.plugins);
     applyRecordingUI();
     applyServiceUI();
   }

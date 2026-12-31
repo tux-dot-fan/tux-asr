@@ -1,0 +1,43 @@
+{
+  "apiVersion": 1,
+  "id": "whisper-small",
+  "kind": "asr-model",
+  "version": "1.0.0",
+  "type": "whisper",
+  "quantization": "int8",
+  "hotwords": false,
+  "capabilities": [
+    "multilingual"
+  ],
+  "name": {
+    "zh": "Whisper small",
+    "en": "Whisper small"
+  },
+  "desc": {
+    "zh": "多语种 Whisper small（int8，共约 375MB），CPU 上比 SenseVoice 慢，默认中文识别。",
+    "en": "Multilingual Whisper small; slower on CPU, Chinese by default."
+  },
+  "files": [
+    {
+      "path": "whisper-small/small-encoder.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx",
+      "sizeBytes": 112442483,
+      "minBytes": 52428800,
+      "sha256": "4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9"
+    },
+    {
+      "path": "whisper-small/small-decoder.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx",
+      "sizeBytes": 262226114,
+      "minBytes": 104857600,
+      "sha256": "acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee"
+    },
+    {
+      "path": "whisper-small/small-tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt",
+      "sizeBytes": 816730,
+      "minBytes": 1024,
+      "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+    }
+  ]
+}

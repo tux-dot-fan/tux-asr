@@ -3,6 +3,7 @@ launch.sh usr/lib/tux-asr/
 packaging/stop-running-instance.sh usr/lib/tux-asr/
 overlay-toggle.sh usr/lib/tux-asr/
 ui usr/lib/tux-asr/
+plugins/*.json usr/lib/tux-asr/plugins/
 template/app.py usr/lib/tux-asr/template/
 template/Dockerfile usr/lib/tux-asr/template/
 asr.svg usr/share/icons/hicolor/scalable/apps/

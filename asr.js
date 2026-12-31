@@ -26,6 +26,8 @@ const CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'services.json']);
 const APP_DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'asr-app']);
 const APP_SERVICES_DIR = GLib.build_filenamev([APP_DATA_DIR, 'services']);
 const SHARED_MODELS_DIR = GLib.build_filenamev([APP_DATA_DIR, 'models']);
+const BUILTIN_PLUGIN_DIR = GLib.build_filenamev([APP_DIR, 'plugins']);
+const USER_PLUGIN_DIR = GLib.build_filenamev([APP_DATA_DIR, 'plugins']);
 const LLM_DIR = GLib.build_filenamev([APP_DATA_DIR, 'llm']);
 const LLM_COMPOSE = GLib.build_filenamev([LLM_DIR, 'docker-compose.yml']);
 const LLM_CONTAINER = 'asr-llm';
@@ -99,132 +101,496 @@ const VAD_MODEL = {
   sizeBytes: 643854,
 };
 
-const MODELS = [
-  {
-    id: 'sense-voice',
-    name: 'SenseVoiceSmall',
-    type: 'sense_voice',
-    quantization: 'int8',
-    desc: '多语种（中/英/日/韩/粤），自带标点与 ITN，CPU 速度快，推荐默认使用。',
-    files: [
-      {
-        path: 'sense-voice/model.int8.onnx',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx',
-        minBytes: 100 * 1024 * 1024,
-        sizeBytes: 239200000,
-      },
-      {
-        path: 'sense-voice/tokens.txt',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt',
-        minBytes: 1024,
-        sizeBytes: 309000,
-      },
-    ],
-  },
-  {
-    id: 'paraformer-zh',
-    name: 'Paraformer-zh',
-    type: 'paraformer',
-    quantization: 'int8',
-    desc: '中文非自回归模型，速度极快；输出不带标点，适合中文短句/转写。',
-    files: [
-      {
-        path: 'paraformer-zh/model.int8.onnx',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09/resolve/main/model.int8.onnx',
-        minBytes: 100 * 1024 * 1024,
-        sizeBytes: 227300000,
-      },
-      {
-        path: 'paraformer-zh/tokens.txt',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09/resolve/main/tokens.txt',
-        minBytes: 1024,
-        sizeBytes: 100000,
-      },
-    ],
-  },
-  {
-    id: 'paraformer-zh-small',
-    name: 'Paraformer-zh-small',
-    type: 'paraformer',
-    quantization: 'int8',
-    desc: '中文轻量版 Paraformer（int8 约 82MB），更省内存，精度略低。',
-    files: [
-      {
-        path: 'paraformer-zh-small/model.int8.onnx',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/model.int8.onnx',
-        minBytes: 50 * 1024 * 1024,
-        sizeBytes: 81800000,
-      },
-      {
-        path: 'paraformer-zh-small/tokens.txt',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/tokens.txt',
-        minBytes: 1024,
-        sizeBytes: 100000,
-      },
-    ],
-  },
-  {
-    id: 'whisper-small',
-    name: 'Whisper small',
-    type: 'whisper',
-    quantization: 'int8',
-    desc: '多语种 Whisper small（int8，共约 375MB），CPU 上比 SenseVoice 慢，默认中文识别。',
-    files: [
-      {
-        path: 'whisper-small/small-encoder.int8.onnx',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx',
-        minBytes: 50 * 1024 * 1024,
-        sizeBytes: 112400000,
-      },
-      {
-        path: 'whisper-small/small-decoder.int8.onnx',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx',
-        minBytes: 100 * 1024 * 1024,
-        sizeBytes: 262200000,
-      },
-      {
-        path: 'whisper-small/small-tokens.txt',
-        url: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt',
-        minBytes: 1024,
-        sizeBytes: 800000,
-      },
-    ],
-  },
-  {
-    id: 'zipformer-zh',
-    name: 'Zipformer zh',
-    type: 'transducer',
-    quantization: 'int8',
-    hotwords: true,
-    desc: '中文 Zipformer transducer（int8 约 73MB）：唯一支持解码期热词（contextual biasing）的模型，人名/术语多时选它；不带标点，速度比 SenseVoice 慢。',
-    files: [
-      {
-        path: 'zipformer-zh/encoder.int8.onnx',
-        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/exp/encoder-epoch-12-avg-4.int8.onnx',
-        minBytes: 60 * 1024 * 1024,
-        sizeBytes: 68778564,
-      },
-      {
-        path: 'zipformer-zh/decoder.int8.onnx',
-        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/exp/decoder-epoch-12-avg-4.int8.onnx',
-        minBytes: 2500000,
-        sizeBytes: 3118429,
-      },
-      {
-        path: 'zipformer-zh/joiner.int8.onnx',
-        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/exp/joiner-epoch-12-avg-4.int8.onnx',
-        minBytes: 1500000,
-        sizeBytes: 2858432,
-      },
-      {
-        path: 'zipformer-zh/tokens.txt',
-        url: 'https://huggingface.co/pkufool/icefall-asr-zipformer-wenetspeech-20230615/resolve/main/data/lang_char/tokens.txt',
-        minBytes: 20 * 1024,
-        sizeBytes: 48697,
-      },
-    ],
-  },
+/* ------------------------------ 模型插件（plugins/index.json） ------------------------------ */
+
+const PLUGIN_API_VERSION = 1;
+const PLUGIN_INDEX_URLS = [
+  'https://raw.githubusercontent.com/tux-dot-fan/tux-asr/main/plugins/index.json',
+  'https://cdn.jsdelivr.net/gh/tux-dot-fan/tux-asr@main/plugins/index.json',
 ];
+const PLUGIN_INDEX_CACHE = GLib.build_filenamev([USER_PLUGIN_DIR, 'index.cache.json']);
+const PLUGIN_TYPES = ['sense_voice', 'paraformer', 'whisper', 'transducer'];
+
+let BUILTIN_MODELS = [];
+let INSTALLED_PLUGIN_MODELS = [];
+let PLUGIN_INDEX = null;
+
+function readJsonFile(path) {
+  try {
+    const [ok, bytes] = GLib.file_get_contents(path);
+    if (!ok) return null;
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) {
+    return null;
+  }
+}
+
+function apiCompatible(v) {
+  return Number(v) === PLUGIN_API_VERSION;
+}
+
+/** 把插件清单（plugins/<id>.json）规整成内部 model 对象；格式或 API 版本不兼容时返回 null。 */
+function pluginModelFromManifest(manifest, source, dir) {
+  if (!manifest || typeof manifest !== 'object') return null;
+  const id = String(manifest.id || '');
+  if (!apiCompatible(manifest.apiVersion)) {
+    writeLog(`plugin manifest ${id}: unsupported apiVersion ${manifest.apiVersion}`);
+    return null;
+  }
+  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) return null;
+  if (!PLUGIN_TYPES.includes(manifest.type)) return null;
+  if (manifest.kind && manifest.kind !== 'asr-model') return null;
+  if (!Array.isArray(manifest.files) || !manifest.files.length) return null;
+  const files = [];
+  for (const f of manifest.files) {
+    const path = String((f && f.path) || '');
+    const url = String((f && f.url) || '');
+    if (!path || path.startsWith('/') || path.split('/').includes('..')) return null;
+    if (!/^https?:\/\//.test(url)) return null;
+    files.push({
+      path,
+      url,
+      minBytes: Number(f.minBytes) || 1,
+      sizeBytes: Number(f.sizeBytes) || Number(f.minBytes) || 0,
+      sha256: typeof f.sha256 === 'string' ? f.sha256.toLowerCase() : '',
+    });
+  }
+  let script = null;
+  if (manifest.script && typeof manifest.script === 'object' && manifest.script.path) {
+    const sp = String(manifest.script.path);
+    if (!/^[A-Za-z0-9._-]+$/.test(sp)) return null;
+    script = {
+      path: sp,
+      url: String(manifest.script.url || ''),
+      sha256: String(manifest.script.sha256 || '').toLowerCase(),
+    };
+  }
+  const nameObj = manifest.name && typeof manifest.name === 'object' ? manifest.name : { zh: manifest.name, en: manifest.name };
+  const descObj = manifest.desc && typeof manifest.desc === 'object' ? manifest.desc : { zh: manifest.desc, en: manifest.desc };
+  const zhName = String(nameObj.zh || nameObj.en || id);
+  const enName = String(nameObj.en || nameObj.zh || id);
+  const zhDesc = String(descObj.zh || '');
+  const enDesc = String(descObj.en || '');
+  return {
+    id,
+    kind: 'asr-model',
+    version: String(manifest.version || '0.0.0'),
+    apiVersion: Number(manifest.apiVersion),
+    type: String(manifest.type),
+    quantization: String(manifest.quantization || 'int8'),
+    hotwords: Boolean(manifest.hotwords),
+    capabilities: Array.isArray(manifest.capabilities) ? manifest.capabilities.map(String) : [],
+    name: zhName,
+    nameEn: enName,
+    desc: zhDesc,
+    descEn: enDesc,
+    files,
+    script,
+    plugin: { source, version: String(manifest.version || '0.0.0'), dir: dir || '' },
+  };
+}
+
+function loadBuiltinModels() {
+  const out = [];
+  const idx = readJsonFile(GLib.build_filenamev([BUILTIN_PLUGIN_DIR, 'index.json']));
+  if (!idx || !apiCompatible(idx.apiVersion) || !Array.isArray(idx.plugins)) {
+    writeLog('builtin plugins/index.json missing or incompatible');
+    return out;
+  }
+  for (const entry of idx.plugins) {
+    if (!entry || !entry.manifest) continue;
+    const manifest = readJsonFile(GLib.build_filenamev([BUILTIN_PLUGIN_DIR, String(entry.manifest)]));
+    const model = pluginModelFromManifest(manifest, 'builtin', BUILTIN_PLUGIN_DIR);
+    if (!model) {
+      writeLog(`skip builtin plugin: ${entry.id}`);
+      continue;
+    }
+    if (entry.version) {
+      model.version = String(entry.version);
+      model.plugin.version = model.version;
+    }
+    out.push(model);
+  }
+  return out;
+}
+
+function loadInstalledPluginModels() {
+  const out = [];
+  const root = Gio.File.new_for_path(USER_PLUGIN_DIR);
+  if (!root.query_exists(null)) return out;
+  let en;
+  try {
+    en = root.enumerate_children('standard::name,standard::type', Gio.FileQueryInfoFlags.NONE, null);
+  } catch (e) {
+    logErr(e);
+    return out;
+  }
+  let info;
+  while ((info = en.next_file(null)) !== null) {
+    if (info.get_file_type() !== Gio.FileType.DIRECTORY) continue;
+    const id = info.get_name();
+    const dir = GLib.build_filenamev([USER_PLUGIN_DIR, id]);
+    const manifest = readJsonFile(GLib.build_filenamev([dir, 'plugin.json']));
+    const model = pluginModelFromManifest(manifest, 'installed', dir);
+    if (!model || model.id !== id) {
+      writeLog(`skip installed plugin: ${id}`);
+      continue;
+    }
+    out.push(model);
+  }
+  en.close(null);
+  out.sort((x, y) => x.id.localeCompare(y.id));
+  return out;
+}
+
+function allModels() {
+  return BUILTIN_MODELS.concat(INSTALLED_PLUGIN_MODELS);
+}
+
+function defaultModel() {
+  return allModels()[0] || null;
+}
+
+function reloadPluginModels() {
+  const builtin = loadBuiltinModels();
+  const builtinIds = new Set(builtin.map(m => m.id));
+  const installed = loadInstalledPluginModels().filter(m => !builtinIds.has(m.id));
+  BUILTIN_MODELS = builtin;
+  INSTALLED_PLUGIN_MODELS = installed;
+  if (state && state.pluginHooks) {
+    const ids = new Set(allModels().map(m => m.id));
+    for (const id of Object.keys(state.pluginHooks)) {
+      if (!ids.has(id)) delete state.pluginHooks[id];
+    }
+  }
+}
+
+function versionGt(a, b) {
+  const pa = String(a || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+  const pb = String(b || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+/** 相对于清单地址解析相对 URL（也接受绝对 URL）。 */
+function resolveRelUrl(baseUrl, rel) {
+  const r = String(rel || '');
+  if (/^https?:\/\//.test(r)) return r;
+  return String(baseUrl).replace(/\/[^/]*$/, '/') + r.replace(/^\.?\//, '');
+}
+
+function loadPluginIndexCache() {
+  const idx = readJsonFile(PLUGIN_INDEX_CACHE);
+  if (idx && Array.isArray(idx.plugins) && apiCompatible(idx.apiVersion)) {
+    PLUGIN_INDEX = {
+      ok: false,
+      fromCache: true,
+      error: '',
+      fetchedAt: 0,
+      url: PLUGIN_INDEX_URLS[0],
+      plugins: idx.plugins,
+      updated: idx.updated || '',
+    };
+  }
+}
+
+async function fetchPluginIndex() {
+  if (state.pluginFetching) return;
+  state.pluginFetching = true;
+  let lastErr = '';
+  const tmp = GLib.build_filenamev([GLib.get_tmp_dir(), `asr-plugin-index-${GLib.get_monotonic_time()}.json`]);
+  try {
+    for (const url of PLUGIN_INDEX_URLS) {
+      const r = await runCommand(['curl', '-fsSL', '--max-time', '12', '-o', tmp, url]);
+      if (r.exitCode !== 0) {
+        lastErr = lastLine(r.stderr || r.stdout) || `curl exit ${r.exitCode}`;
+        continue;
+      }
+      const idx = readJsonFile(tmp);
+      if (!idx || !Array.isArray(idx.plugins)) {
+        lastErr = '清单格式不正确';
+        continue;
+      }
+      if (!apiCompatible(idx.apiVersion)) {
+        lastErr = `清单 API 版本不兼容（v${idx.apiVersion}）`;
+        continue;
+      }
+      PLUGIN_INDEX = {
+        ok: true,
+        fromCache: false,
+        error: '',
+        fetchedAt: Date.now(),
+        url,
+        plugins: idx.plugins,
+        updated: idx.updated || '',
+      };
+      try {
+        GLib.mkdir_with_parents(USER_PLUGIN_DIR, 0o755);
+        GLib.file_set_contents(PLUGIN_INDEX_CACHE, JSON.stringify(idx));
+      } catch (e) {
+        /* ignore cache write errors */
+      }
+      writeLog(`plugin index: ${idx.plugins.length} entries from ${url}`);
+      break;
+    }
+    if (!PLUGIN_INDEX || !PLUGIN_INDEX.ok) {
+      const base = PLUGIN_INDEX || { plugins: [], updated: '' };
+      PLUGIN_INDEX = {
+        ok: false,
+        fromCache: Boolean(base.plugins && base.plugins.length),
+        error: lastErr || '无法获取插件清单',
+        fetchedAt: Date.now(),
+        url: PLUGIN_INDEX_URLS[0],
+        plugins: base.plugins || [],
+        updated: base.updated || '',
+      };
+    }
+  } finally {
+    try {
+      Gio.File.new_for_path(tmp).delete(null);
+    } catch (e) {
+      /* ignore */
+    }
+    state.pluginFetching = false;
+  }
+  await refreshStats();
+}
+
+function pluginEntries() {
+  const builtinIds = new Set(BUILTIN_MODELS.map(m => m.id));
+  const installed = new Map(INSTALLED_PLUGIN_MODELS.map(m => [m.id, m]));
+  const out = [];
+  const seen = new Set();
+  const remote = PLUGIN_INDEX && Array.isArray(PLUGIN_INDEX.plugins) ? PLUGIN_INDEX.plugins : [];
+  for (const e of remote) {
+    if (!e || typeof e !== 'object') continue;
+    const id = String(e.id || '');
+    if (!id || builtinIds.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    const inst = installed.get(id) || null;
+    const desc = e.description && typeof e.description === 'object' ? e.description : { zh: e.description || '', en: e.description || '' };
+    out.push({
+      id,
+      name: String(e.name || id),
+      version: String(e.version || '0.0.0'),
+      desc: String(desc.zh || ''),
+      descEn: String(desc.en || ''),
+      sizeBytes: Number(e.sizeBytes) || 0,
+      capabilities: Array.isArray(e.capabilities) ? e.capabilities.map(String) : [],
+      apiVersion: Number(e.apiVersion) || 0,
+      compatible: apiCompatible(e.apiVersion),
+      installed: Boolean(inst),
+      installedVersion: inst ? inst.version : '',
+      updatable: Boolean(inst) && versionGt(e.version, inst.version),
+      inIndex: true,
+      busy: state.busy.has('plugin:' + id),
+    });
+  }
+  for (const [id, m] of installed) {
+    if (seen.has(id)) continue;
+    out.push({
+      id,
+      name: m.name,
+      version: m.version,
+      desc: m.desc,
+      descEn: m.descEn,
+      sizeBytes: modelTotalBytes(m),
+      capabilities: m.capabilities || [],
+      apiVersion: m.apiVersion,
+      compatible: true,
+      installed: true,
+      installedVersion: m.version,
+      updatable: false,
+      inIndex: false,
+      busy: state.busy.has('plugin:' + id),
+    });
+  }
+  return out;
+}
+
+/* ------------------------------ 插件脚本钩子（可选） ------------------------------ */
+
+function pluginCtx(m) {
+  return {
+    apiVersion: PLUGIN_API_VERSION,
+    modelId: m ? m.id : '',
+    modelsDir: SHARED_MODELS_DIR,
+    pluginDir: m && m.plugin ? m.plugin.dir : '',
+    appDir: APP_DIR,
+    log: msg => writeLog(`[plugin ${m ? m.id : '?'}] ${msg}`),
+    services: state.config ? state.config.services : [],
+  };
+}
+
+async function loadPluginHook(modelOrId) {
+  const m = typeof modelOrId === 'string' ? findModel(modelOrId) : modelOrId;
+  if (!m || !m.plugin || m.plugin.source !== 'installed') return null;
+  const dir = GLib.build_filenamev([USER_PLUGIN_DIR, m.id]);
+  let script = m.script;
+  if (!script || !script.path) {
+    // 没在清单里声明也可以直接放一个 plugin.js（约定文件名）
+    if (!GLib.file_test(GLib.build_filenamev([dir, 'plugin.js']), GLib.FileTest.EXISTS)) return null;
+    script = { path: 'plugin.js', url: '', sha256: '' };
+  }
+  const scriptPath = GLib.build_filenamev([dir, script.path]);
+  if (!GLib.file_test(scriptPath, GLib.FileTest.EXISTS)) return null;
+  if (state.pluginHooks && state.pluginHooks[m.id]) return state.pluginHooks[m.id];
+  const uri = GLib.filename_to_uri(scriptPath, null);
+  let mod;
+  try {
+    mod = await import(`${uri}?t=${Date.now()}`);
+  } catch (e) {
+    throw new Error(`插件脚本加载失败（${m.id}）：${e.message || e}`);
+  }
+  if (!mod || mod.apiVersion !== PLUGIN_API_VERSION) {
+    throw new Error(`插件脚本 API 版本不兼容（${m.id}）：${mod && mod.apiVersion}`);
+  }
+  if (!state.pluginHooks) state.pluginHooks = {};
+  state.pluginHooks[m.id] = mod;
+  return mod;
+}
+
+async function preloadPluginHooks() {
+  for (const m of INSTALLED_PLUGIN_MODELS) {
+    if (!m.script) continue;
+    try {
+      await loadPluginHook(m);
+    } catch (e) {
+      logErr(e);
+      writeLog(`[plugin ${m.id}] ${e.message || e}`);
+    }
+  }
+}
+
+async function sha256Hex(path) {
+  const r = await runCommand(['sha256sum', path]);
+  if (r.exitCode !== 0) throw new Error(`sha256sum 失败：${lastLine(r.stderr || r.stdout)}`);
+  return (r.stdout || '').trim().split(/\s+/)[0].toLowerCase();
+}
+
+async function verifySha256(path, expected, label) {
+  if (!expected) return;
+  const got = await sha256Hex(path);
+  if (got !== String(expected).toLowerCase()) {
+    throw new Error(`sha256 校验失败：${label}`);
+  }
+}
+
+async function installPlugin(id) {
+  const modelId = String(id || '');
+  if (!modelId || state.busy.has('plugin:' + modelId)) return;
+  const idx = PLUGIN_INDEX;
+  const entry = idx && Array.isArray(idx.plugins) ? idx.plugins.find(p => p && p.id === modelId) : null;
+  if (!entry) {
+    sendToUI({ type: 'toast', text: '插件清单里没有这个插件' });
+    return;
+  }
+  if (!apiCompatible(entry.apiVersion)) {
+    sendToUI({ type: 'toast', text: `插件需要更新的应用（API v${entry.apiVersion}）` });
+    return;
+  }
+  const log = msg => {
+    writeLog(`[plugin ${modelId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  state.busy.add('plugin:' + modelId);
+  sendBusy();
+  const baseUrl = (idx && idx.url) || PLUGIN_INDEX_URLS[0];
+  try {
+    log(`安装插件：${entry.name || modelId} v${entry.version || '?'}`);
+    const dir = GLib.build_filenamev([USER_PLUGIN_DIR, modelId]);
+    GLib.mkdir_with_parents(dir, 0o755);
+    const manifestUrl = resolveRelUrl(baseUrl, String(entry.manifest || `${modelId}.json`));
+    const tmp = GLib.build_filenamev([dir, 'plugin.json.part']);
+    const r = await runCommand(['curl', '-fsSL', '--max-time', '20', '-o', tmp, manifestUrl]);
+    if (r.exitCode !== 0) throw new Error(`下载清单失败：${lastLine(r.stderr || r.stdout) || r.exitCode}`);
+    if (entry.manifestSha256) await verifySha256(tmp, entry.manifestSha256, '插件清单');
+    const manifest = readJsonFile(tmp);
+    if (!manifest || manifest.id !== modelId) throw new Error('插件清单无效（id 不匹配）');
+    const model = pluginModelFromManifest(manifest, 'installed', dir);
+    if (!model) throw new Error('插件清单不兼容或格式错误');
+    if (model.script) {
+      if (!model.script.url) throw new Error('插件脚本缺少 url');
+      const sp = GLib.build_filenamev([dir, model.script.path]);
+      const sr = await runCommand(['curl', '-fsSL', '--max-time', '20', '-o', sp, resolveRelUrl(manifestUrl, model.script.url)]);
+      if (sr.exitCode !== 0) throw new Error(`下载插件脚本失败：${lastLine(sr.stderr || sr.stdout) || sr.exitCode}`);
+      if (model.script.sha256) await verifySha256(sp, model.script.sha256, '插件脚本');
+      log('插件脚本已下载，加载时会校验 API 版本');
+    }
+    Gio.File.new_for_path(tmp).move(
+      Gio.File.new_for_path(GLib.build_filenamev([dir, 'plugin.json'])),
+      Gio.FileCopyFlags.OVERWRITE,
+      null,
+      null,
+    );
+    reloadPluginModels();
+    if (state.pluginHooks) delete state.pluginHooks[modelId];
+    await refreshStats();
+    await downloadModel(modelId);
+    const installedModel = findModel(modelId) || model;
+    if (model.script) {
+      const hook = await loadPluginHook(installedModel);
+      if (hook && typeof hook.onInstall === 'function') {
+        await hook.onInstall(pluginCtx(installedModel));
+        log('插件 onInstall 完成');
+      }
+    }
+  } catch (e) {
+    log('插件安装失败：' + (e.message || e));
+    sendToUI({ type: 'toast', text: '插件安装失败：' + (e.message || e) });
+  } finally {
+    state.busy.delete('plugin:' + modelId);
+    sendBusy();
+    await refreshStats();
+  }
+}
+
+async function uninstallPlugin(id) {
+  const modelId = String(id || '');
+  if (!modelId || state.busy.has('plugin:' + modelId)) return;
+  const m = findModel(modelId);
+  if (!m || !m.plugin || m.plugin.source !== 'installed') {
+    sendToUI({ type: 'toast', text: '只能卸载已安装的插件' });
+    return;
+  }
+  if (!state.config) return;
+  const used = state.config.services.filter(s => (s.model || 'sense-voice') === modelId);
+  if (used.length) {
+    sendToUI({ type: 'toast', text: `插件正被服务「${used.map(s => s.name).join('、')}」使用，请先切换模型` });
+    return;
+  }
+  const log = msg => {
+    writeLog(`[plugin ${modelId}] ${msg}`);
+    sendToUI({ type: 'log', text: msg });
+  };
+  state.busy.add('plugin:' + modelId);
+  sendBusy();
+  try {
+    const hook = state.pluginHooks && state.pluginHooks[modelId];
+    if (hook && typeof hook.onUninstall === 'function') await hook.onUninstall(pluginCtx(m));
+    const dirs = new Set();
+    for (const f of m.files) dirs.add(GLib.path_get_dirname(f.path));
+    for (const d of dirs) {
+      if (!d || d === '.' || d.includes('..') || d.startsWith('/')) continue;
+      await runCommand(['rm', '-rf', GLib.build_filenamev([SHARED_MODELS_DIR, d])]);
+    }
+    await runCommand(['rm', '-rf', GLib.build_filenamev([USER_PLUGIN_DIR, modelId])]);
+    if (state.pluginHooks) delete state.pluginHooks[modelId];
+    reloadPluginModels();
+    log('插件已卸载');
+    sendToUI({ type: 'toast', text: `插件已卸载：${m.name}` });
+  } catch (e) {
+    log('插件卸载失败：' + (e.message || e));
+    sendToUI({ type: 'toast', text: '插件卸载失败：' + (e.message || e) });
+  } finally {
+    state.busy.delete('plugin:' + modelId);
+    sendBusy();
+    await refreshStats();
+  }
+}
 
 const LLM_MODELS = [
   {
@@ -956,7 +1322,7 @@ function clearHistory() {
 /* ---------- 模型库 ---------- */
 
 function findModel(id) {
-  return MODELS.find(m => m.id === id) || null;
+  return allModels().find(m => m.id === id) || null;
 }
 
 function modelTotalBytes(m) {
@@ -1056,7 +1422,7 @@ function writeBuildHash(svc) {
 
 /** 某个模型对应的容器环境变量（镜像里 app.py 根据这些变量加载对应模型）。 */
 function modelEnv(svc) {
-  const m = findModel(svc.model) || MODELS[0];
+  const m = findModel(svc.model) || defaultModel();
   const vad = (state.config && state.config.vad) || {};
   const env = [
     ['ASR_MODEL_TYPE', m.type],
@@ -1094,6 +1460,25 @@ function modelEnv(svc) {
     const tok = fileFor(/tokens/);
     env.push(['ASR_MODEL_FILE', `/models/${mdl.path}`]);
     env.push(['ASR_TOKENS_FILE', `/models/${tok.path}`]);
+  }
+  // 插件脚本可以同步返回额外环境变量（例如自定义解码参数）
+  if (m.plugin && state.pluginHooks && state.pluginHooks[m.id]) {
+    const hook = state.pluginHooks[m.id];
+    if (typeof hook.env === 'function') {
+      try {
+        const extra = hook.env(pluginCtx(m));
+        if (extra && typeof extra === 'object') {
+          for (const [k, v] of Object.entries(extra)) {
+            if (/^[A-Z][A-Z0-9_]*$/.test(k) && v !== undefined && v !== null) {
+              env.push([k, String(v)]);
+            }
+          }
+        }
+      } catch (e) {
+        logErr(e);
+        writeLog(`[plugin ${m.id}] env hook failed: ${e.message || e}`);
+      }
+    }
   }
   return env;
 }
@@ -1262,6 +1647,18 @@ async function ensureFilesGeneric(baseDir, files, log, progress, ctrl) {
         }
       }
       if (fileSize(part) < (f.minBytes || 1)) throw new Error(`下载文件过小：${f.path}（${fileSize(part)} bytes）`);
+      if (f.sha256) {
+        try {
+          await verifySha256(part, f.sha256, f.path);
+        } catch (e) {
+          try {
+            Gio.File.new_for_path(part).delete(null);
+          } catch (x) {
+            /* ignore */
+          }
+          throw e;
+        }
+      }
       Gio.File.new_for_path(part).move(Gio.File.new_for_path(dest), Gio.FileCopyFlags.OVERWRITE, null, null);
       log(`完成：${f.path}`);
     }
@@ -1600,6 +1997,9 @@ const state = {
   distro: null,
   depsBusy: false,
   depsBusyTarget: '',
+  pluginFetching: false,
+  pluginHooks: {},
+  pluginInited: false,
 };
 
 /* ------------------------------ WebKit 桥接 ------------------------------ */
@@ -1729,7 +2129,7 @@ async function refreshStats() {
         url: active.url,
         container: active.container,
         model: active.model || 'sense-voice',
-        modelName: (findModel(active.model) || MODELS[0]).name,
+        modelName: (findModel(active.model) || defaultModel() || { name: '—' }).name,
         loadedModelType: healthJson ? healthJson.model_type || null : null,
         loadedModel: healthJson ? healthJson.model || null : null,
       };
@@ -1780,12 +2180,19 @@ async function refreshStats() {
       };
     });
 
-    const models = MODELS.map(m => ({
+    const models = allModels().map(m => ({
       id: m.id,
       name: m.name,
+      nameEn: m.nameEn || m.name,
       type: m.type,
       quantization: m.quantization || '',
       desc: m.desc || '',
+      descEn: m.descEn || '',
+      version: m.version || '',
+      hotwords: Boolean(m.hotwords),
+      capabilities: m.capabilities || [],
+      source: m.plugin ? m.plugin.source : 'builtin',
+      hasScript: Boolean(m.script),
       totalBytes: modelTotalBytes(m),
       installed: modelInstalled(m),
       selected: Boolean(active && (active.model || 'sense-voice') === m.id),
@@ -1843,6 +2250,17 @@ async function refreshStats() {
       vad,
       llm,
       deps,
+      plugins: {
+        apiVersion: PLUGIN_API_VERSION,
+        indexUrl: PLUGIN_INDEX ? PLUGIN_INDEX.url : PLUGIN_INDEX_URLS[0],
+        indexUrls: PLUGIN_INDEX_URLS,
+        ok: Boolean(PLUGIN_INDEX && PLUGIN_INDEX.ok),
+        fromCache: Boolean(PLUGIN_INDEX && PLUGIN_INDEX.fromCache),
+        error: PLUGIN_INDEX ? PLUGIN_INDEX.error || '' : '',
+        fetchedAt: PLUGIN_INDEX ? PLUGIN_INDEX.fetchedAt || 0 : 0,
+        fetching: Boolean(state.pluginFetching),
+        entries: pluginEntries(),
+      },
       vadSettings: cfg.vad,
       ai: {
         base_url: (state.ai && state.ai.base_url) || '',
@@ -2388,9 +2806,17 @@ async function deleteModel(modelId) {
     sendToUI({ type: 'log', text: msg });
   };
   try {
-    const dir = GLib.build_filenamev([SHARED_MODELS_DIR, m.id]);
-    await runCommand(['rm', '-rf', dir]);
-    log(`已删除模型文件：${dir}`);
+    const dirs = new Set();
+    for (const f of m.files || []) {
+      const d = GLib.path_get_dirname(f.path);
+      if (d && d !== '.' && !d.includes('..') && !d.startsWith('/')) dirs.add(d);
+    }
+    if (!dirs.size) dirs.add(m.id);
+    for (const d of dirs) {
+      const dir = GLib.build_filenamev([SHARED_MODELS_DIR, d]);
+      await runCommand(['rm', '-rf', dir]);
+      log(`已删除模型文件：${dir}`);
+    }
     sendToUI({ type: 'toast', text: `${m.name} 已删除` });
   } catch (e) {
     log('删除失败：' + (e.message || e));
@@ -2410,7 +2836,7 @@ async function installEnvironment(svcId) {
     sendToUI({ type: 'log', text: msg });
   };
   log(`开始安装环境：${svc.name}`);
-  const m = findModel(svc.model) || MODELS[0];
+  const m = findModel(svc.model) || defaultModel();
   const ctrl = getDownloadCtrl(m.id);
   try {
     if (state.recording && state.recordingService && state.recordingService.id === svcId) cancelRecording();
@@ -3034,6 +3460,15 @@ function handleMessage(raw, view) {
     case 'deps:fix-ydotool':
       runDepsFix('ydotool').catch(logErr);
       break;
+    case 'plugins:refresh':
+      fetchPluginIndex().catch(logErr);
+      break;
+    case 'plugin:install':
+      installPlugin(msg.id).catch(logErr);
+      break;
+    case 'plugin:uninstall':
+      uninstallPlugin(msg.id).catch(logErr);
+      break;
     case 'ai:save':
       saveAiSettings(msg);
       break;
@@ -3178,11 +3613,21 @@ const app = new Adw.Application({ application_id: 'local.asrapp.Asr' });
 
 app.connect('activate', () => {
   writeLog(`activate (existing=${Boolean(state.window)})`);
+  if (!state.pluginInited) {
+    state.pluginInited = true;
+    loadPluginIndexCache();
+    reloadPluginModels();
+  }
   if (!state.config) {
     state.config = loadConfig();
     migrateLegacyModels(state.config);
   }
   if (!state.ai) state.ai = loadAiConfig();
+  if (state.pluginInited && !state.pluginHooksLoaded) {
+    state.pluginHooksLoaded = true;
+    preloadPluginHooks().catch(logErr);
+    fetchPluginIndex().catch(logErr);
+  }
   if (!state.controlExport) setupControl();
 
   if (state.window) {

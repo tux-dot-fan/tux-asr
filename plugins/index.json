@@ -1,0 +1,95 @@
+{
+  "apiVersion": 1,
+  "updated": "2026-12-30",
+  "plugins": [
+    {
+      "id": "sense-voice",
+      "kind": "asr-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "SenseVoiceSmall",
+      "description": {
+        "zh": "多语种（中/英/日/韩/粤），自带标点与 ITN，CPU 速度快，推荐默认使用。",
+        "en": "Multilingual (zh/en/ja/ko/yue) with punctuation and ITN; fast on CPU — the recommended default."
+      },
+      "sizeBytes": 239549735,
+      "capabilities": [
+        "multilingual",
+        "punctuation",
+        "itn"
+      ],
+      "manifest": "sense-voice.json",
+      "manifestSha256": "16cbfef79e4a1715e2de9f887b556fc2ba5123307a603cd93ca74f395dbf6253"
+    },
+    {
+      "id": "paraformer-zh",
+      "kind": "asr-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Paraformer-zh",
+      "description": {
+        "zh": "中文非自回归模型，速度极快；输出不带标点，适合中文短句/转写。",
+        "en": "Non-autoregressive Chinese model, extremely fast; output has no punctuation — good for short Chinese phrases."
+      },
+      "sizeBytes": 227405559,
+      "capabilities": [
+        "zh"
+      ],
+      "manifest": "paraformer-zh.json",
+      "manifestSha256": "e37b584818cbf860dd7bc168d39586b399151b06bfe4ed6819c63b7a249a78ad"
+    },
+    {
+      "id": "paraformer-zh-small",
+      "kind": "asr-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Paraformer-zh-small",
+      "description": {
+        "zh": "中文轻量版 Paraformer（int8 约 82MB），更省内存，精度略低。",
+        "en": "Lightweight Chinese Paraformer (int8, ~82MB); less memory, slightly lower accuracy."
+      },
+      "sizeBytes": 81904027,
+      "capabilities": [
+        "zh",
+        "lightweight"
+      ],
+      "manifest": "paraformer-zh-small.json",
+      "manifestSha256": "1694969f30eec526ba254eca6c59513eb27f4888f68f087074e5f2c229a64adc"
+    },
+    {
+      "id": "whisper-small",
+      "kind": "asr-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Whisper small",
+      "description": {
+        "zh": "多语种 Whisper small（int8，共约 375MB），CPU 上比 SenseVoice 慢，默认中文识别。",
+        "en": "Multilingual Whisper small; slower on CPU, Chinese by default."
+      },
+      "sizeBytes": 375485327,
+      "capabilities": [
+        "multilingual"
+      ],
+      "manifest": "whisper-small.json",
+      "manifestSha256": "bd9f1af86edf27ce9bb2bd7ab622a162685ee23b20b3583b587c68a6698bcc4e"
+    },
+    {
+      "id": "zipformer-zh",
+      "kind": "asr-model",
+      "apiVersion": 1,
+      "version": "1.0.0",
+      "name": "Zipformer zh",
+      "description": {
+        "zh": "中文 Zipformer transducer（int8 约 73MB）：唯一支持解码期热词（contextual biasing）的模型，人名/术语多时选它；不带标点，速度比 SenseVoice 慢。",
+        "en": "Chinese Zipformer transducer (int8, ~73MB): the only model with decoding-time hotwords (contextual biasing) — pick it when names/jargon matter; no punctuation and slower than SenseVoice."
+      },
+      "sizeBytes": 74804122,
+      "capabilities": [
+        "zh",
+        "hotwords"
+      ],
+      "manifest": "zipformer-zh.json",
+      "manifestSha256": "595fbae602125d086d00a4283c64cc615d77da9000774ad94b22dcfcba31020f"
+    }
+  ]
+}

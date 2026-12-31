@@ -1,0 +1,37 @@
+{
+  "apiVersion": 1,
+  "id": "paraformer-zh-small",
+  "kind": "asr-model",
+  "version": "1.0.0",
+  "type": "paraformer",
+  "quantization": "int8",
+  "hotwords": false,
+  "capabilities": [
+    "zh",
+    "lightweight"
+  ],
+  "name": {
+    "zh": "Paraformer-zh-small",
+    "en": "Paraformer-zh-small"
+  },
+  "desc": {
+    "zh": "中文轻量版 Paraformer（int8 约 82MB），更省内存，精度略低。",
+    "en": "Lightweight Chinese Paraformer (int8, ~82MB); less memory, slightly lower accuracy."
+  },
+  "files": [
+    {
+      "path": "paraformer-zh-small/model.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/model.int8.onnx",
+      "sizeBytes": 81828675,
+      "minBytes": 52428800,
+      "sha256": "3ef6c19369b912f7caf3cef8e545c5ccd1a33d9d7ec792a46668dc41c4b229ec"
+    },
+    {
+      "path": "paraformer-zh-small/tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/tokens.txt",
+      "sizeBytes": 75352,
+      "minBytes": 1024,
+      "sha256": "4b2d964e18b9cf139b473003b6698fb2ed9a2a5ec55b93daa677b28f578897aa"
+    }
+  ]
+}

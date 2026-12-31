@@ -514,6 +514,11 @@ html[lang="en"] .status-pill {
   background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 
+.badge.plugin {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
 .badge.selected {
   color: var(--primary);
   background: var(--primary-soft);

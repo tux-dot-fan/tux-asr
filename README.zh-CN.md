@@ -95,7 +95,12 @@
 - 卸载环境：删除容器和镜像；添加的服务还会删实例目录并从列表移除（模型库保留，在同一页「ASR 引擎」里管理）
 - 默认服务实例目录 `~/.local/share/asr-app/services/sherpa-asr`（可用 `ASR_SERVICE_DIR` 覆盖）
 
-#### 模型
+#### 模型（模型插件）
+- 模型不再是写死在代码里的：每个模型都是 [`plugins/`](plugins/README.zh-CN.md) 下的一份 JSON 清单（`plugins/index.json` 是目录，`apiVersion: 1`）；安装包里带一份离线快照，应用还会从 GitHub 拉同一份目录（`raw.githubusercontent.com`，失败回退 jsDelivr）
+- 清单写明类型（`sense_voice` / `paraformer` / `whisper` / `transducer`）、能力标注（`hotwords`、`punctuation` 等）、每个文件的 URL + `sizeBytes` + `minBytes` + `sha256`；下载会校验大小与 sha256，不匹配删除重下
+- ASR 引擎页底部的 **插件 / 模型源** 卡片列出在线目录里的插件（版本、大小、能力、API 版本），可「检查更新」「安装 / 更新 / 卸载」；API 版本不兼容的条目（`apiVersion != 1`）会灰掉并标注「需要更新应用」
+- 已装插件登记在 `~/.local/share/asr-app/plugins/<id>/plugin.json`，模型列表里带「插件」标签；模型文件仍下载到共享模型库
+- 可选的 `plugin.js`（清单里声明 URL + sha256，或直接放进插件目录）会按 `apiVersion` 校验后用 GJS 的 `await import(fileUrl)` 动态加载，可导出 `env(ctx)`（额外容器环境变量）、`onInstall(ctx)`、`onUninstall(ctx)`；脚本在应用内运行、没有沙箱——只装你信任的来源（格式与钩子 API 见 [`plugins/README.md`](plugins/README.md)）
 - 模型库目录 `~/.local/share/asr-app/models/`，每个模型一个子目录；共享 `silero_vad.onnx`
 - 模型列表（可展开/收起查看描述、文件、大小、状态）：
   | id | 名称 | 类型 | 大小(int8) | 说明 |
@@ -171,6 +176,7 @@ asr/
 ├── launch.sh            # 桌面入口包装脚本（记录启动环境与输出）
 ├── install.sh           # 安装 / 卸载桌面入口（安装时解析真实路径）
 ├── overlay-toggle.sh    # 全局快捷键调用的命令：D-Bus 切换 overlay，未运行则启动应用
+├── plugins/             # 模型插件：index.json + <id>.json 清单（+ README：格式 / 钩子说明）
 ├── template/            # ASR 运行环境模板
 │   ├── app.py           # FastAPI + sherpa-onnx 服务端（支持 sense_voice / paraformer / whisper）
 │   └── Dockerfile
@@ -189,7 +195,7 @@ asr/
 ├── rpm/tux-asr.spec     # .rpm 打包（Fedora / openSUSE）
 ├── PKGBUILD             # Arch 包
 ├── packaging/           # 三种包共用的文件（启动包装、.desktop）
-├── scripts/             # check-versions.sh、smoke.js（CI 用）
+├── scripts/             # check-versions.sh、smoke.js、gen-plugins.py（CI / 重新生成清单）
 ├── .github/workflows/   # CI：版本校验、三种包构建、发行版冒烟矩阵、发 Release
 ├── docs/screenshots/    # 中文界面截图（README 用）
 ├── docs/screenshots/en/ # 英文界面截图
@@ -205,16 +211,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_0.5.1-1_all.deb
+sudo apt install ./tux-asr_0.6.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-0.5.1-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-0.6.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-0.5.1-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-0.6.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-0.5.1.tar.gz && cd tux-asr-0.5.1 && ./launch.sh
+tar -xzf tux-asr-0.6.0.tar.gz && cd tux-asr-0.6.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -229,7 +235,7 @@ tar -xzf tux-asr-0.5.1.tar.gz && cd tux-asr-0.5.1 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **147 KB**（`tux-asr_0.5.1-1_all.deb`），`.rpm` 159 KB，Arch 包 147 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **147 KB**（`tux-asr_0.6.0-1_all.deb`），`.rpm` 159 KB，Arch 包 147 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -237,7 +243,7 @@ tar -xzf tux-asr-0.5.1.tar.gz && cd tux-asr-0.5.1 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.5.1-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_0.6.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

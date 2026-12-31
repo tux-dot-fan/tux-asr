@@ -264,8 +264,30 @@ const I18N_STRINGS = {
     '实时识别中…{tail}': 'Listening…{tail}',
     '识别结果…': 'Transcript…',
     '失败：{err}': 'Failed: {err}',
+    "插件 / 模型源": "Plugins / model sources",
+    "检查更新": "Check for updates",
+    "重新获取 GitHub 上的插件清单": "Fetch the plugin index from GitHub again",
+    "插件": "Plugin",
+    "通过插件清单安装的模型": "Model installed through the plugin index",
+    "检查中…": "Checking…",
+    "清单地址：{url}；安装前会校验清单与文件的 sha256。插件可携带可选脚本（约定 plugin.js，在应用内运行），只安装你信任的来源。": "Index URL: {url}; the manifest and every file are verified with sha256 before use. Plugins may ship an optional script (convention: plugin.js, runs inside the app) — only install sources you trust.",
+    "正在获取插件清单…": "Fetching the plugin index…",
+    "清单已获取（{n} 个可用插件）": "Index loaded ({n} available plugins)",
+    "清单获取失败：{err}；下面显示的是缓存 / 已安装插件": "Could not fetch the index: {err}; showing cached / installed plugins",
+    "清单里暂无可用插件": "No plugins available in the index yet",
+    "已安装 v{ver}": "Installed v{ver}",
+    "未安装": "Not installed",
+    "可更新 → v{ver}": "Update → v{ver}",
+    "需要更新应用": "Needs a newer app",
+    "更新": "Update",
+    "安装": "Install",
+    "卸载插件": "Uninstall plugin",
+    "该插件需要更新的应用版本（插件 API v{n}，当前 v{cur}）": "This plugin needs a newer app (plugin API v{n}, current v{cur})",
+    "插件清单里没有这个插件": "No such plugin in the index",
+    "只能卸载已安装的插件": "Only installed plugins can be uninstalled",
   },
 };
+
 
 /* 模型描述（来自 asr.js 的 MODELS / LLM_MODELS 常量，按 id 覆盖英文） */
 const I18N_MODEL_DESC = {
@@ -326,6 +348,8 @@ const I18N_BACKEND_EXACT = {
     "ydotool 安装失败（详见日志）": "ydotool install failed (see Logs)",
     "Docker 安装/修复完成": "Docker installed / repaired",
     "Docker 安装/修复失败（详见日志）；也可以按提示命令在终端手动执行": "Docker install/repair failed (see Logs); you can also run the shown command in a terminal",
+    "插件清单里没有这个插件": "No such plugin in the index",
+    "只能卸载已安装的插件": "Only installed plugins can be uninstalled",
   },
 };
 
@@ -355,6 +379,11 @@ const I18N_BACKEND_PATTERNS = {
     [/^已添加服务「(.+)」，请点击「安装环境」$/s, 'Service "$1" added — click "Install environment"'],
     [/^快捷键已注册：(.+)$/s, 'Shortcut registered: $1'],
     [/^替换词典已保存（(\d+) 条）$/s, 'Replacement dictionary saved ($1 rules)'],
+    [/^插件需要更新的应用（API v(.+)）$/s, 'This plugin needs a newer app (plugin API v$1)'],
+    [/^插件正被服务「(.+)」使用，请先切换模型$/s, 'Plugin is used by service(s) "$1" — switch models first'],
+    [/^插件已卸载：(.+)$/s, 'Plugin uninstalled: $1'],
+    [/^插件安装失败：(.+)$/s, 'Plugin install failed: $1'],
+    [/^插件卸载失败：(.+)$/s, 'Plugin uninstall failed: $1'],
   ],
 };
 

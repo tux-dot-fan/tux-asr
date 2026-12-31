@@ -1,0 +1,36 @@
+{
+  "apiVersion": 1,
+  "id": "paraformer-zh",
+  "kind": "asr-model",
+  "version": "1.0.0",
+  "type": "paraformer",
+  "quantization": "int8",
+  "hotwords": false,
+  "capabilities": [
+    "zh"
+  ],
+  "name": {
+    "zh": "Paraformer-zh",
+    "en": "Paraformer-zh"
+  },
+  "desc": {
+    "zh": "中文非自回归模型，速度极快；输出不带标点，适合中文短句/转写。",
+    "en": "Non-autoregressive Chinese model, extremely fast; output has no punctuation — good for short Chinese phrases."
+  },
+  "files": [
+    {
+      "path": "paraformer-zh/model.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09/resolve/main/model.int8.onnx",
+      "sizeBytes": 227330205,
+      "minBytes": 104857600,
+      "sha256": "90bc03034ae1bef9575f8cc798cd1519c8be8aa9e8b458a033e32017ff4d584c"
+    },
+    {
+      "path": "paraformer-zh/tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09/resolve/main/tokens.txt",
+      "sizeBytes": 75354,
+      "minBytes": 1024,
+      "sha256": "6c0e3b35cece259829e6cb5b8d90d13db88f61ea3a2953d11898e4b2bfd7a2e2"
+    }
+  ]
+}

@@ -1,3 +1,25 @@
+tux-asr (0.6.0-1) unstable; urgency=medium
+
+  * Model plugin framework (plugin API v1):
+    - models moved out of asr.js into plugins/index.json + plugins/<id>.json
+      manifests (type, capabilities, per-file url/sizeBytes/minBytes/sha256);
+      bundled copy is the offline snapshot, app also fetches the same index from
+      GitHub (raw.githubusercontent.com, jsDelivr fallback) and caches it
+    - new "插件 / 模型源" (Plugins / model sources) card on the ASR engine page:
+      list online plugins, check updates, install / update / uninstall, busy and
+      API-version compatibility states (apiVersion != 1 -> "需要更新应用")
+    - downloads now verify sha256 (in addition to minBytes); plugin manifests and
+      optional plugin.js scripts are verified against manifestSha256/sha256
+    - optional plugin.js hook loaded with GJS dynamic import() after apiVersion
+      check: env(ctx), onInstall(ctx), onUninstall(ctx) (not sandboxed; documented)
+    - installed plugins live in ~/.local/share/asr-app/plugins/<id>/plugin.json and
+      show a "插件" badge in the model list; scripts/gen-plugins.py generates the
+      bundled manifests with real upstream sizes/sha256
+    - packaging (deb/rpm/pacman) ships plugins/*.json; i18n strings for zh/en
+    - README (en/zh) + plugins/README.md document the schema, versioning, hooks
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 12:40:00 +0800
+
 tux-asr (0.5.1-1) unstable; urgency=medium
 
   * Fix zipformer-zh download always failing with "download too small": the decoder

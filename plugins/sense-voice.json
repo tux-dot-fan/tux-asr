@@ -1,0 +1,38 @@
+{
+  "apiVersion": 1,
+  "id": "sense-voice",
+  "kind": "asr-model",
+  "version": "1.0.0",
+  "type": "sense_voice",
+  "quantization": "int8",
+  "hotwords": false,
+  "capabilities": [
+    "multilingual",
+    "punctuation",
+    "itn"
+  ],
+  "name": {
+    "zh": "SenseVoiceSmall",
+    "en": "SenseVoiceSmall"
+  },
+  "desc": {
+    "zh": "多语种（中/英/日/韩/粤），自带标点与 ITN，CPU 速度快，推荐默认使用。",
+    "en": "Multilingual (zh/en/ja/ko/yue) with punctuation and ITN; fast on CPU — the recommended default."
+  },
+  "files": [
+    {
+      "path": "sense-voice/model.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
+      "sizeBytes": 239233841,
+      "minBytes": 104857600,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+    },
+    {
+      "path": "sense-voice/tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt",
+      "sizeBytes": 315894,
+      "minBytes": 1024,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    }
+  ]
+}
