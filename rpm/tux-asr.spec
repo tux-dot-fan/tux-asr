@@ -1,5 +1,5 @@
 Name:           tux-asr
-Version:        1.6.0
+Version:        1.7.0
 Release:        1%{?dist}
 Summary:        Offline voice input method for Linux desktops (GJS + GTK4 + WebKitGTK)
 License:        GPL-3.0-or-later
@@ -10,6 +10,8 @@ BuildArch:      noarch
 Requires:       gjs
 Requires:       gtk4
 Requires:       webkitgtk6.0
+Requires:       gtk3
+Requires:       webkit2gtk4.1
 Requires:       libadwaita
 Requires:       pipewire-utils
 Requires:       wl-clipboard
@@ -51,7 +53,7 @@ install -d %{buildroot}%{_datadir}/applications
 install -d %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
 
 install -m 755 launch.sh overlay-toggle.sh packaging/stop-running-instance.sh %{buildroot}%{_libexecdir}/tux-asr/
-install -m 644 asr.js %{buildroot}%{_libexecdir}/tux-asr/
+install -m 644 asr.js overlay-helper.js %{buildroot}%{_libexecdir}/tux-asr/
 install -m 644 ui/* %{buildroot}%{_libexecdir}/tux-asr/ui/
 install -d %{buildroot}%{_libexecdir}/tux-asr/plugins
 install -m 644 plugins/*.json %{buildroot}%{_libexecdir}/tux-asr/plugins/

@@ -250,16 +250,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.6.0-1_all.deb
+sudo apt install ./tux-asr_1.7.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.6.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.7.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.6.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.7.0-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-1.6.0.tar.gz && cd tux-asr-1.6.0 && ./launch.sh
+tar -xzf tux-asr-1.7.0.tar.gz && cd tux-asr-1.7.0 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -274,7 +274,7 @@ tar -xzf tux-asr-1.6.0.tar.gz && cd tux-asr-1.6.0 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **197 KB**（`tux-asr_1.6.0-1_all.deb`），`.rpm` 201 KB，Arch 包 194 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **197 KB**（`tux-asr_1.7.0-1_all.deb`），`.rpm` 201 KB，Arch 包 194 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -282,7 +282,7 @@ tar -xzf tux-asr-1.6.0.tar.gz && cd tux-asr-1.6.0 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.6.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.7.0-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。
@@ -348,7 +348,7 @@ cd tux-asr
 - 实时预览是对「目前已录音频」重复识别，约 1.5～3 秒刷新一次，不是逐字流式；最终结果以停止后的完整识别为准。
 - 切换模型会重启当前服务，期间短暂不可用。
 - `paraformer` 系列输出不带标点；`whisper` 默认中文识别；`sense_voice` 多语种带标点。
-- Overlay 在 GNOME Wayland 下没有 layer-shell 可用，是「无边框普通窗口 + 不可聚焦 + 页面拦截键盘」。
+- GNOME Wayland 的 Mutter 不实现 wlr-layer-shell（装 `gtk4-layer-shell` 也没用），所以浮窗由一个独立的 GTK3 + WebKit2 小进程通过 **XWayland 的 X11 notification 窗口**承载（`_NET_WM_WINDOW_TYPE_NOTIFICATION`、`accept_focus=false`、不进任务栏、保持置顶）：鼠标可点击、浮在普通窗口之上，但永远不会成为活动窗口，键盘和 IBus 输入法焦点留在你原来的输入框里。需要 XWayland（`xwayland` 包）以及 `gir1.2-gtk-3.0` / `gir1.2-webkit2-4.1`。在支持 layer-shell 的合成器（KDE、wlroots）或没有 XWayland 的环境下，会退回进程内 GTK4 窗口（支持时用 layer-shell，否则是普通窗口，可能抢焦点，快捷键页面会给出提示）。
 - 文本注入依赖 `ydotool`（需要 `ydotoold` 在运行且用户可访问 `/dev/uinput`）。
 - 本机 `docker` 在 zsh 里被 alias 成了 `podman`，应用内部固定调用 `/usr/bin/docker`。
 - 关闭窗口只是隐藏（后台常驻）；要退出请用侧栏「退出」。

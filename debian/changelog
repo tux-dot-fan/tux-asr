@@ -1,3 +1,29 @@
+tux-asr (1.7.0-1) unstable; urgency=medium
+
+  * fix(overlay): real non-focus-stealing overlay on GNOME Wayland
+    - GNOME/Mutter does not implement wlr-layer-shell (gtk4-layer-shell
+      is_supported() is false there), and a normal Gtk.Window (even with
+      focusable=false) is activated on map, taking keyboard and IBus focus
+      away from the previous input field
+    - new overlay-helper.js (GTK3 + WebKit2 4.1, run on XWayland/X11):
+      X11 _NET_WM_WINDOW_TYPE_NOTIFICATION window with accept_focus=false,
+      skip-taskbar, keep-above, borderless 480x230 centered at top; shares
+      overlay.html/overlay.js and talks to the main process over line-delimited
+      JSON on stdin/stdout; mouse clicks work while keyboard/IBus focus stays
+      in the original field (verified is_active=false on GNOME Wayland)
+    - main process spawns the helper lazily with GDK_BACKEND=x11, proxies
+      sendToView/readyViews messages, stops it on shutdown; falls back to the
+      in-process GTK4 window (layer-shell if the compositor supports it) when
+      XWayland/DISPLAY is unavailable
+    - stats.overlay {wayland, mode, helper, layerShell, focusSafe, cmd};
+      Shortcut / Overlay shows a warning card only when the fallback would
+      steal focus, with the distro install command for xwayland
+    - packaging: install overlay-helper.js; add gir1.2-gtk-3.0 /
+      gir1.2-webkit2-4.1 (deb), gtk3 / webkit2gtk4.1 (rpm, Arch) deps;
+      README updated; version 1.7.0
+
+ -- tux.fan <664543912@qq.com>  Sat, 03 Jan 2027 00:00:00 +0800
+
 tux-asr (1.6.0-1) unstable; urgency=medium
 
   * BREAKING: identifiers moved to the reverse-DNS fan.tux.* namespace

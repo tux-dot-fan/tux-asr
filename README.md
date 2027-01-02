@@ -248,16 +248,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.6.0-1_all.deb
+sudo apt install ./tux-asr_1.7.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.6.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.7.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.6.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.7.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-1.6.0.tar.gz && cd tux-asr-1.6.0 && ./launch.sh
+tar -xzf tux-asr-1.7.0.tar.gz && cd tux-asr-1.7.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -272,7 +272,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~197 KB package is an advantage
 
-The `.deb` is **197 KB** (`tux-asr_1.6.0-1_all.deb`), the `.rpm` 201 KB, the Arch package 194 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **197 KB** (`tux-asr_1.7.0-1_all.deb`), the `.rpm` 201 KB, the Arch package 194 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -280,7 +280,7 @@ The `.deb` is **197 KB** (`tux-asr_1.6.0-1_all.deb`), the `.rpm` 201 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_1.6.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_1.7.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
@@ -347,7 +347,7 @@ Server-side (`template/app.py`) env vars generated into the compose file:
 - Live preview re-recognizes "everything recorded so far" roughly every 1.5–3 s — it is not word-by-word streaming; the final pass after stopping is authoritative.
 - Switching models restarts the current service, which is briefly unavailable.
 - `paraformer` models produce no punctuation; `whisper` defaults to Chinese; `sense_voice` is multilingual with punctuation.
-- On GNOME Wayland there is no layer-shell, so the overlay is a borderless normal window that cannot take focus and swallows keys inside the page.
+- On GNOME Wayland, Mutter does not implement wlr-layer-shell (so `gtk4-layer-shell` cannot help). The overlay therefore runs as a small separate GTK3 + WebKit2 helper in an **X11 notification window via XWayland** (`_NET_WM_WINDOW_TYPE_NOTIFICATION`, `accept_focus=false`, no taskbar, keep-above): it is clickable and stays above normal windows, but never becomes the active window, so keyboard and IBus input-method focus stay in your text field. Requires XWayland (`xwayland` package) and `gir1.2-gtk-3.0` / `gir1.2-webkit2-4.1`. On compositors with layer-shell (KDE, wlroots) or when XWayland is unavailable, it falls back to an in-process GTK4 window using layer-shell when supported (otherwise a normal window that may steal focus; the Shortcut / Overlay page warns in that case).
 - Text injection depends on `ydotool` (`ydotoold` running and `/dev/uinput` accessible to the user).
 - On the author's machine `docker` is aliased to `podman` in zsh; the app always calls `/usr/bin/docker`.
 - Closing the window hides the app (background daemon behaviour); use the sidebar **Quit** item to stop it.

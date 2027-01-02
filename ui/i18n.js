@@ -546,6 +546,8 @@ const I18N_STRINGS = {
     "找到进程：{procs}": "Processes found: {procs}",
     "没有找到 ibus-engine-tux-im 运行中的进程（tux-im 引擎未启动）": "No running ibus-engine-tux-im process was found (the tux-im engine is not started)",
     "找到了 tux-im 引擎进程（{procs}），但 D-Bus 服务名没有注册：这个版本可能还没有实现协议 v1 的 D-Bus 服务，或引擎尚未初始化完成。": "tux-im engine processes were found ({procs}) but the D-Bus service name is not registered: this version may not implement the protocol-v1 D-Bus service yet, or the engine has not finished initialising.",
+    "浮窗可能抢键盘焦点": "Popup may steal keyboard focus",
+    "当前 Wayland 会话既没有 XWayland（无法使用不抢焦点的 X11 notification 浮窗），也没有 layer-shell：浮窗只能退回普通窗口，弹出时会把键盘和输入法焦点从你原来的输入框抢走，导致 IBus 提交 / 粘贴失败。安装 xwayland 后重启应用即可恢复不抢焦点的浮窗。": "This Wayland session has neither XWayland (needed for the non-focus-stealing X11 notification popup) nor layer-shell: the popup falls back to a normal window, which steals keyboard and input-method focus from your previous input field and breaks IBus commit / paste. Install xwayland and restart the app to restore the focus-safe popup.",
   },
 };
 

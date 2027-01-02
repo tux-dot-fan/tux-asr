@@ -1,12 +1,12 @@
 # Maintainer: tux.fan <664543912@qq.com>
 pkgname=tux-asr
-pkgver=1.6.0
+pkgver=1.7.0
 pkgrel=1
 pkgdesc="Offline voice input method (GJS + GTK4 + WebKitGTK): shortcut overlay injects text at the cursor"
 arch=('any')
 url="https://github.com/tux-dot-fan/tux-asr"
 license=('GPL-3.0-or-later')
-depends=('gjs' 'gtk4' 'webkitgtk-6.0' 'libadwaita' 'pipewire' 'wl-clipboard' 'curl' 'libnotify')
+depends=('gjs' 'gtk4' 'webkitgtk-6.0' 'libadwaita' 'gtk3' 'webkit2gtk-4.1' 'pipewire' 'wl-clipboard' 'curl' 'libnotify')
 optdepends=(
   'docker: run the local sherpa-onnx ASR engine'
   'ydotool: inject the transcript with Ctrl+V (otherwise clipboard only)'
@@ -23,7 +23,7 @@ package() {
   install -d "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 
   install -m 755 launch.sh overlay-toggle.sh packaging/stop-running-instance.sh "$pkgdir/usr/lib/tux-asr/"
-  install -m 644 asr.js "$pkgdir/usr/lib/tux-asr/"
+  install -m 644 asr.js overlay-helper.js "$pkgdir/usr/lib/tux-asr/"
   install -m 644 ui/* "$pkgdir/usr/lib/tux-asr/ui/"
   install -Dm 644 plugins/*.json -t "$pkgdir/usr/lib/tux-asr/plugins/"
   install -m 644 template/app.py template/Dockerfile "$pkgdir/usr/lib/tux-asr/template/"

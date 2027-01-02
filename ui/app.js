@@ -97,6 +97,9 @@ const els = {
   tuximDiagBody: $('tuxim-diag-body'),
   btnTuximDiagCopy: $('btn-tuxim-diag-copy'),
   btnTuximDiagClose: $('btn-tuxim-diag-close'),
+  overlayLayerWarn: $('overlay-layer-warn'),
+  overlayLayerCmd: $('overlay-layer-cmd'),
+  btnOverlayLayerCopy: $('btn-overlay-layer-copy'),
   autostart: $('autostart-enabled'),
   correctEnabled: $('correct-enabled'),
   shortcutStatus: $('shortcut-status'),
@@ -163,6 +166,7 @@ const ui = {
   wizardSig: '',
   tuximDiagReport: null,
   tuximDiagText: '',
+  overlayLayerCmd: '',
   aiTab: 'cloud',
   aiModelsSig: '',
   aiPageSig: '',
@@ -2070,6 +2074,15 @@ function onStats(msg) {
       }
     }
   }
+  if (els.overlayLayerWarn && msg.overlay) {
+    const ov = msg.overlay;
+    const missing = Boolean(ov.wayland) && !ov.focusSafe;
+    els.overlayLayerWarn.hidden = !missing;
+    if (missing) {
+      ui.overlayLayerCmd = ov.cmd || '';
+      if (els.overlayLayerCmd) els.overlayLayerCmd.textContent = ov.cmd || '';
+    }
+  }
   if (msg.autostart && document.activeElement !== els.autostart) {
     els.autostart.checked = Boolean(msg.autostart.enabled);
   }
@@ -2426,6 +2439,12 @@ els.btnTuximDiagCopy.addEventListener('click', () => {
   if (!ui.tuximDiagText) return;
   native('copy', { text: ui.tuximDiagText });
 });
+if (els.btnOverlayLayerCopy) {
+  els.btnOverlayLayerCopy.addEventListener('click', () => {
+    if (!ui.overlayLayerCmd) return;
+    native('copy', { text: ui.overlayLayerCmd });
+  });
+}
 
 els.autostart.addEventListener('change', () => {
   native('autostart:set', { enabled: els.autostart.checked });

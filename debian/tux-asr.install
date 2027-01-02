@@ -1,4 +1,5 @@
 asr.js usr/lib/tux-asr/
+overlay-helper.js usr/lib/tux-asr/
 launch.sh usr/lib/tux-asr/
 packaging/stop-running-instance.sh usr/lib/tux-asr/
 overlay-toggle.sh usr/lib/tux-asr/

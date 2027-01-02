@@ -16,6 +16,16 @@ import System from 'system';
 
 import { PINYIN_GROUPS } from './ui/pinyin-data.js';
 
+// 可选依赖：Wayland layer-shell（gtk4-layer-shell）。没有这个 typelib 时退回普通 Gtk.Window
+// （在 Wayland 上会抢键盘/输入法焦点），所以做成动态 import + 运行时检测。
+let Gtk4LayerShell = null;
+try {
+  const mod = await import('gi://Gtk4LayerShell?version=1.0');
+  Gtk4LayerShell = mod.default ?? mod;
+} catch (e) {
+  Gtk4LayerShell = null;
+}
+
 const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
 const APP_DIR = GLib.path_get_dirname(SCRIPT_PATH);
 const UI_URI = GLib.filename_to_uri(GLib.build_filenamev([APP_DIR, 'ui', 'index.html']), null);
@@ -2303,6 +2313,7 @@ const state = {
   window: null,
   webview: null,
   overlay: null,
+  overlayLayerShell: false,
   overlayView: null,
   views: new Set(),
   readyViews: new Set(),
@@ -2346,6 +2357,10 @@ const state = {
 
 function sendToView(view, message) {
   if (!view) return;
+  if (typeof view.sendOverlayMessage === 'function') {
+    view.sendOverlayMessage(message);
+    return;
+  }
   const json = JSON.stringify(message).replace(/</g, '\\u003c');
   const script = `window.__asrNative && window.__asrNative(${json});`;
   view.evaluate_javascript(script, -1, null, null, null, (v, res) => {
@@ -2635,6 +2650,26 @@ async function refreshStats() {
       })(),
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false, method: injectMethod(), tuximPresent: Boolean(state.tuximPresent) },
+      overlay: (() => {
+        const wayland = Boolean(GLib.getenv('WAYLAND_DISPLAY')) || String(GLib.getenv('XDG_SESSION_TYPE') || '').toLowerCase() === 'wayland';
+        const helper = overlayHelperConfigured();
+        const layerShell = overlayLayerShellAvailable();
+        const mode = state.overlay ? state.overlay.mode : (helper ? 'x11-helper' : (layerShell ? 'layer-shell' : 'gtk-window'));
+        const fam = deps && deps.distro ? deps.distro.family : '';
+        const cmd = fam === 'fedora'
+          ? 'sudo dnf install xorg-x11-server-Xwayland'
+          : fam === 'arch'
+            ? 'sudo pacman -S xorg-xwayland'
+            : 'sudo apt install xwayland';
+        return {
+          wayland,
+          mode,
+          helper,
+          layerShell,
+          focusSafe: mode === 'x11-helper' || mode === 'layer-shell',
+          cmd,
+        };
+      })(),
       correct: { enabled: Boolean(cfg.correct && cfg.correct.enabled) },
       wizard: { completed: Boolean(cfg.wizard && cfg.wizard.completed) },
       autostart: { enabled: autostartEnabled() },
@@ -3631,9 +3666,133 @@ function cancelRecording() {
 
 /* ------------------------------ Overlay 与文本注入 ------------------------------ */
 
-function ensureOverlay() {
-  if (state.overlay) return state.overlay;
+function overlayLayerShellAvailable() {
+  try {
+    return Boolean(Gtk4LayerShell && Gtk4LayerShell.is_supported());
+  } catch (e) {
+    return false;
+  }
+}
 
+/** 进程内 Gtk.Window 的最低限度处理：只有同进程里没有 XWayland 时才走这条路。 */
+function configureOverlayWindow(win) {
+  let enabled = false;
+  if (overlayLayerShellAvailable()) {
+    try {
+      Gtk4LayerShell.init_for_window(win);
+      Gtk4LayerShell.set_namespace(win, 'fan.tux.asr-overlay');
+      Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY);
+      Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.NONE);
+      Gtk4LayerShell.set_exclusive_zone(win, -1);
+      Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.TOP, true);
+      Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.TOP, 48);
+      enabled = true;
+      writeLog('overlay: layer-shell enabled (layer=overlay keyboard=NONE anchor=top)');
+    } catch (e) {
+      logErr(e);
+      writeLog('overlay: layer-shell setup failed; falling back to normal window');
+    }
+  } else {
+    writeLog('overlay: layer-shell unavailable -> normal Gtk.Window, may steal focus on Wayland');
+  }
+  state.overlayLayerShell = enabled;
+  return enabled;
+}
+
+function overlayHelperPath() {
+  return GLib.build_filenamev([APP_DIR, 'overlay-helper.js']);
+}
+
+/** 能不能用 XWayland/X11 的 notification 浮窗（GNOME Wayland 下唯一实测不抢焦点的做法）。 */
+function overlayHelperConfigured() {
+  try {
+    return Boolean(GLib.getenv('DISPLAY')) && Boolean(GLib.find_program_in_path('gjs')) && GLib.file_test(overlayHelperPath(), GLib.FileTest.EXISTS);
+  } catch (e) {
+    return false;
+  }
+}
+
+function writeOverlayLine(ctl, obj) {
+  if (!ctl || ctl.mode !== 'helper' || !ctl.stdin) return;
+  try {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj) + '\n');
+    ctl.stdin.write_all(bytes, null);
+  } catch (e) {
+    writeLog('overlay helper write failed: ' + (e.message || e));
+  }
+}
+
+function overlaySendControl(ctl, action) {
+  if (!ctl || ctl.mode !== 'helper') return;
+  writeOverlayLine(ctl, { kind: 'control', action });
+}
+
+function readOverlayLines(stream, onLine) {
+  stream.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, res) => {
+    try {
+      const [line] = s.read_line_finish_utf8(res);
+      if (line === null || line === undefined) return;
+      if (line) onLine(line);
+      readOverlayLines(s, onLine);
+    } catch (e) {
+      writeLog('overlay helper read error: ' + (e.message || e));
+    }
+  });
+}
+
+function spawnOverlayHelper() {
+  const launcher = new Gio.SubprocessLauncher({
+    flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+  });
+  launcher.setenv('GDK_BACKEND', 'x11', true);
+  let proc;
+  try {
+    proc = launcher.spawnv(['gjs', overlayHelperPath(), OVERLAY_URI]);
+  } catch (e) {
+    writeLog('overlay helper spawn failed: ' + (e.message || e));
+    logErr(e);
+    return null;
+  }
+  const ctl = { mode: 'helper', visible: false, proc, stdin: proc.get_stdin_pipe(), view: null };
+  ctl.view = { sendOverlayMessage: (msg) => writeOverlayLine(ctl, { kind: 'ui', msg }) };
+  state.overlay = ctl;
+  state.overlayView = ctl.view;
+
+  readOverlayLines(new Gio.DataInputStream({ base_stream: proc.get_stdout_pipe() }), (line) => {
+    let obj = null;
+    try {
+      obj = JSON.parse(line);
+    } catch (e) {
+      writeLog('overlay helper: ' + line);
+      return;
+    }
+    if (obj.kind === 'log') {
+      writeLog('overlay helper: ' + obj.line);
+    } else if (obj.kind === 'ui' && obj.msg) {
+      handleMessage(JSON.stringify(obj.msg), ctl.view);
+    }
+  });
+  readOverlayLines(new Gio.DataInputStream({ base_stream: proc.get_stderr_pipe() }), (line) => {
+    if (!/appmenu-gtk-module/.test(line)) writeLog('overlay helper stderr: ' + line);
+  });
+  proc.wait_async(null, (p, res) => {
+    try {
+      p.wait_finish(res);
+    } catch (e) {
+      /* ignore */
+    }
+    if (state.overlay === ctl) {
+      state.overlay = null;
+      state.overlayView = null;
+      state.readyViews.delete(ctl.view);
+      writeLog('overlay helper exited');
+    }
+  });
+  writeLog('overlay helper started (X11 notification window, no keyboard focus)');
+  return ctl;
+}
+
+function createGtkOverlay() {
   const win = new Gtk.Window({
     application: app,
     title: 'ASR 语音输入',
@@ -3642,6 +3801,7 @@ function ensureOverlay() {
     decorated: false,
     resizable: false,
   });
+  configureOverlayWindow(win);
   win.set_modal(false);
   win.focusable = false;
   win.set_can_focus(false);
@@ -3661,10 +3821,20 @@ function ensureOverlay() {
     return true;
   });
 
-  state.overlay = win;
+  const ctl = { mode: state.overlayLayerShell ? 'layer-shell' : 'gtk-window', visible: false, win, view: webview };
+  state.overlay = ctl;
   state.overlayView = webview;
   webview.load_uri(OVERLAY_URI);
-  return win;
+  return ctl;
+}
+
+function ensureOverlay() {
+  if (state.overlay) return state.overlay;
+  if (overlayHelperConfigured()) {
+    const ctl = spawnOverlayHelper();
+    if (ctl) return ctl;
+  }
+  return createGtkOverlay();
 }
 
 function sendOverlayState() {
@@ -3678,9 +3848,15 @@ function sendOverlayState() {
 }
 
 function showOverlay() {
-  writeLog('showOverlay');
-  const win = ensureOverlay();
-  win.present();
+  const ctl = ensureOverlay();
+  if (!ctl) return;
+  writeLog(`showOverlay mode=${ctl.mode}`);
+  ctl.visible = true;
+  if (ctl.mode === 'helper') {
+    overlaySendControl(ctl, 'show');
+  } else if (ctl.win) {
+    ctl.win.present();
+  }
   sendOverlayState();
   if (!state.recording && !state.transcribing && state.serviceRunning) startRecording();
 }
@@ -3702,10 +3878,34 @@ async function quickStartOverlay() {
 }
 
 function hideOverlay() {
-  if (state.overlay) {
-    state.overlay.hide();
-    writeLog('hideOverlay');
+  if (!state.overlay) return;
+  state.overlay.visible = false;
+  if (state.overlay.mode === 'helper') {
+    overlaySendControl(state.overlay, 'hide');
+  } else if (state.overlay.win) {
+    state.overlay.win.hide();
   }
+  writeLog('hideOverlay');
+}
+
+function stopOverlayHelper() {
+  const ctl = state.overlay;
+  if (!ctl) return;
+  if (ctl.mode === 'helper') {
+    try {
+      overlaySendControl(ctl, 'quit');
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      ctl.proc.force_exit();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  if (ctl.view) state.readyViews.delete(ctl.view);
+  state.overlay = null;
+  state.overlayView = null;
 }
 
 /* ------------------------------ tux-im D-Bus 注入（协议 v1） ------------------------------ */
@@ -4556,6 +4756,7 @@ app.connect('activate', () => {
 
 app.connect('shutdown', () => {
   cancelRecording();
+  stopOverlayHelper();
   if (state.statsTimer) {
     GLib.source_remove(state.statsTimer);
     state.statsTimer = 0;

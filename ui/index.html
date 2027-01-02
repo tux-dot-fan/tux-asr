@@ -341,6 +341,17 @@
           </label>
           <p class="hint" id="inject-method-hint">—</p>
         </div>
+        <div class="card dep-card" id="overlay-layer-warn" hidden>
+          <div class="card-head">
+            <h3>浮窗可能抢键盘焦点</h3>
+            <span class="hint" style="margin:0">不影响识别</span>
+          </div>
+          <p class="hint" id="overlay-layer-text">当前 Wayland 会话既没有 XWayland（无法使用不抢焦点的 X11 notification 浮窗），也没有 layer-shell：浮窗只能退回普通窗口，弹出时会把键盘和输入法焦点从你原来的输入框抢走，导致 IBus 提交 / 粘贴失败。安装 xwayland 后重启应用即可恢复不抢焦点的浮窗。</p>
+          <pre class="cmd-block" id="overlay-layer-cmd"></pre>
+          <div class="btn-row wrap" style="margin-top:10px">
+            <button id="btn-overlay-layer-copy" class="btn ghost" type="button">复制命令</button>
+          </div>
+        </div>
         <div class="card" id="tuxim-card">
           <div class="card-head">
             <h3>tux-im 集成（可选）</h3>
