@@ -1,3 +1,19 @@
+tux-asr (1.3.0-1) unstable; urgency=medium
+
+  * feat(ui): add a Downloads management page after Logs
+    - new sidebar entry "下载管理" / Downloads: lists every ongoing model
+      download (ASR models + local LLM GGUF, including plugin installs) with
+      name, kind badge, state badge, file, downloaded / total, percent, speed,
+      file index and a progress bar
+    - Pause / Resume and Cancel buttons send model:pause/model:cancel or
+      llm:pause/llm:cancel per download kind; paused downloads show "已暂停"
+      and a Resume button; completed/cancelled downloads disappear live
+    - empty state explains where to start a download with an "Open model
+      library" button; progress events now carry a kind field for exact
+      routing; zh/en i18n; 11-downloads screenshots; version 1.3.0
+
+ -- tux.fan <664543912@qq.com>  Thu, 31 Dec 2026 22:00:00 +0800
+
 tux-asr (1.2.0-1) unstable; urgency=medium
 
   * feat(ui): recommend installing tux-im in the Shortcut / Overlay panel

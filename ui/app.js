@@ -39,6 +39,9 @@ const els = {
   depYdotoolNote: $('dep-ydotool-note'),
   btnOpenLibrary: $('btn-open-library'),
   libraryModal: $('library-modal'),
+  downloadsList: $('downloads-list'),
+  downloadsEmpty: $('downloads-empty'),
+  btnDownloadsLibrary: $('btn-downloads-library'),
   libraryList: $('library-list'),
   libraryStatus: $('library-status'),
   libraryHint: $('library-hint'),
@@ -141,6 +144,7 @@ const ui = {
   plugins: null,
   libraryTab: 'asr-model',
   librarySig: '',
+  downloadsSig: '',
   aiTab: 'cloud',
   aiModelsSig: '',
   aiPageSig: '',
@@ -386,6 +390,110 @@ function renderModels() {
 
     item.appendChild(head);
     els.modelList.appendChild(item);
+  }
+}
+
+/* ---------- 下载管理 ---------- */
+
+function downloadKind(id) {
+  const p = ui.progress[id];
+  if (p && (p.kind === 'llm-model' || p.kind === 'asr-model')) return p.kind;
+  if (ui.llm && Array.isArray(ui.llm.models) && ui.llm.models.some((m) => m.id === id)) return 'llm-model';
+  return 'asr-model';
+}
+
+function downloadName(id) {
+  const m = (ui.models || []).find((x) => x.id === id)
+    || ((ui.llm && Array.isArray(ui.llm.models)) ? ui.llm.models.find((x) => x.id === id) : null);
+  if (!m) return id;
+  return (i18nLang() === 'en' && m.nameEn) ? m.nameEn : m.name;
+}
+
+function renderDownloads(force) {
+  if (!els.downloadsList) return;
+  const ids = Object.keys(ui.progress).filter((id) => ui.progress[id] && !ui.progress[id].done).sort();
+  const sig = JSON.stringify([i18nLang(), ids.map((id) => {
+    const p = ui.progress[id];
+    const pct = p.total > 0 ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : 0;
+    return [id, p.file, pct, Boolean(p.paused), Math.round(p.speed || 0), p.total || 0, p.downloaded || 0, downloadKind(id), downloadName(id)];
+  })]);
+  if (!force && sig === ui.downloadsSig) return;
+  ui.downloadsSig = sig;
+
+  els.downloadsList.textContent = '';
+  if (els.downloadsEmpty) els.downloadsEmpty.hidden = ids.length > 0;
+  for (const id of ids) {
+    const p = ui.progress[id];
+    const kind = downloadKind(id);
+    const name = downloadName(id);
+    const pct = p.total > 0 ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : 0;
+
+    const item = document.createElement('div');
+    item.className = 'model-item' + (p.paused ? '' : ' selected');
+    item.dataset.id = id;
+
+    const head = document.createElement('div');
+    head.className = 'model-head';
+    const main = document.createElement('div');
+    main.className = 'model-main';
+    const title = document.createElement('div');
+    title.className = 'model-title';
+    title.appendChild(document.createTextNode(name));
+    const bKind = document.createElement('span');
+    bKind.className = 'badge';
+    bKind.textContent = kind === 'llm-model' ? t('本地 LLM') : t('ASR 模型');
+    title.appendChild(bKind);
+    const bState = document.createElement('span');
+    bState.className = 'badge ' + (p.paused ? 'missing' : 'running');
+    bState.textContent = p.paused ? t('已暂停') : t('下载中');
+    title.appendChild(bState);
+    main.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    const parts = [];
+    if (p.file) parts.push(p.file);
+    parts.push(`${fmtBytes(p.downloaded)} / ${fmtBytes(p.total)}`);
+    parts.push(`${pct}%`);
+    if (!p.paused) parts.push(fmtSpeed(p.speed));
+    if (p.count > 1 && typeof p.index === 'number') parts.push(t('第 {i}/{n} 个文件', { i: p.index + 1, n: p.count }));
+    meta.textContent = parts.join(' · ');
+    main.appendChild(meta);
+    head.appendChild(main);
+    item.appendChild(head);
+
+    const row = document.createElement('div');
+    row.className = 'model-progress';
+    const bar = document.createElement('div');
+    bar.className = 'progress-bar';
+    const fill = document.createElement('div');
+    fill.className = 'progress-fill';
+    fill.style.width = `${pct}%`;
+    bar.appendChild(fill);
+    row.appendChild(bar);
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    actions.style.marginTop = '8px';
+    const pauseBtn = document.createElement('button');
+    pauseBtn.type = 'button';
+    pauseBtn.className = p.paused ? 'btn primary' : 'btn ghost';
+    pauseBtn.textContent = p.paused ? t('继续') : t('暂停');
+    pauseBtn.addEventListener('click', () => {
+      native(kind === 'llm-model' ? 'llm:pause' : 'model:pause', { id });
+    });
+    actions.appendChild(pauseBtn);
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn danger';
+    cancelBtn.textContent = t('取消');
+    cancelBtn.addEventListener('click', () => {
+      native(kind === 'llm-model' ? 'llm:cancel' : 'model:cancel', { id });
+    });
+    actions.appendChild(cancelBtn);
+    row.appendChild(actions);
+    item.appendChild(row);
+    els.downloadsList.appendChild(item);
   }
 }
 
@@ -1332,6 +1440,7 @@ function onStats(msg) {
   renderServices();
   renderModels();
   renderAiPage();
+  renderDownloads();
   renderHistory();
 
   const selectedModel = ui.models.find((m) => m.selected) || null;
@@ -1511,6 +1620,7 @@ window.__asrNative = (msg) => {
       ui.librarySig = '';
       ui.aiModelsSig = '';
       ui.aiPageSig = '';
+      ui.downloadsSig = '';
       applyServiceUI();
       renderServices();
       renderModels();
@@ -1523,7 +1633,9 @@ window.__asrNative = (msg) => {
       ui.modelsSig = '';
       ui.librarySig = '';
       ui.aiModelsSig = '';
+      ui.downloadsSig = '';
       renderModels();
+      renderDownloads();
       if (els.libraryModal && !els.libraryModal.hidden) renderLibrary(false);
       if (els.aiModelsModal && !els.aiModelsModal.hidden) renderAiModels(false);
       break;
@@ -1687,6 +1799,8 @@ els.btnVadApply.addEventListener('click', () => {
 });
 
 els.btnOpenLibrary.addEventListener('click', () => openLibrary('asr-model'));
+
+els.btnDownloadsLibrary.addEventListener('click', () => openLibrary('asr-model'));
 
 els.btnLibraryClose.addEventListener('click', closeLibrary);
 
@@ -1859,6 +1973,7 @@ document.addEventListener('asr-lang-change', () => {
   ui.librarySig = '';
   ui.aiModelsSig = '';
   ui.aiPageSig = '';
+  ui.downloadsSig = '';
   if (ui.lastStats) {
     // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
     onStats(ui.lastStats);

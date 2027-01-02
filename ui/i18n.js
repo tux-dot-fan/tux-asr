@@ -397,6 +397,12 @@ const I18N_STRINGS = {
     "已检测到 tux-im 的 IBus 服务：在 tux-im 激活且有焦点输入框时，识别结果会直接通过 IBus 提交，不覆盖剪贴板。": "tux-im IBus service detected: when tux-im is active with a focused input, transcripts are committed straight through IBus without touching the clipboard.",
     "当前注入方式为剪贴板 + ydotool；推荐安装 tux-im 并改用自动模式：识别结果通过 IBus 直接提交到输入框，不覆盖剪贴板、不依赖 ydotool。": "Injection is set to clipboard + ydotool; installing tux-im and switching to Auto is recommended: transcripts are committed via IBus, without touching the clipboard or needing ydotool.",
     "推荐安装 tux-im：它是 IBus 输入法引擎，识别结果会通过 IBus 直接提交到当前输入框——不覆盖剪贴板、不依赖 ydotool，也不会遇到 Ctrl+V 粘贴失败。当前未检测到 tux-im，自动模式会回退到剪贴板 + ydotool。": "Recommended: install tux-im, an IBus input-method engine that commits transcripts straight into the focused input — no clipboard overwrite, no ydotool, no Ctrl+V paste failures. tux-im is not detected right now, so Auto mode falls back to clipboard + ydotool.",
+    "下载管理": "Downloads",
+    "正在下载的模型：可暂停 / 继续 / 取消；下载在后台进行，切换页面不会中断": "Models being downloaded: pause / resume / cancel — downloads keep running in the background when you switch pages",
+    "打开模型库": "Open model library",
+    "当前没有正在下载的模型。在模型库或「校对模型 → 本地模型」里点「下载 / 安装」后会出现在这里。": "No downloads in progress. Start one from the model library or Correction models → Local models and it will show up here.",
+    "第 {i}/{n} 个文件": "File {i}/{n}",
+    "下载中": "Downloading",
   },
 };
 

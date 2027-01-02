@@ -50,6 +50,10 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M8 13h8M8 17h8M8 9h2"></path></svg>
           <span>日志</span>
         </button>
+        <button class="nav-item" data-panel="downloads" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M5 21h14"></path></svg>
+          <span>下载管理</span>
+        </button>
         <button class="nav-item nav-quit" data-action="quit" type="button" title="退出应用">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>
           <span>退出</span>
@@ -352,6 +356,21 @@
           </div>
         </div>
         <pre id="env-log" class="log-view"></pre>
+      </section>
+
+      <!-- 下载管理 -->
+      <section class="panel" id="panel-downloads" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>下载管理</h2>
+            <p class="panel-sub">正在下载的模型：可暂停 / 继续 / 取消；下载在后台进行，切换页面不会中断</p>
+          </div>
+          <button id="btn-downloads-library" class="btn ghost" type="button">打开模型库</button>
+        </div>
+        <div id="downloads-list" class="model-list"></div>
+        <div id="downloads-empty" class="card" hidden>
+          <p class="hint" style="margin:0">当前没有正在下载的模型。在模型库或「校对模型 → 本地模型」里点「下载 / 安装」后会出现在这里。</p>
+        </div>
       </section>
     </div>
   </div>

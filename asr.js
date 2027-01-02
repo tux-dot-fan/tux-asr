@@ -1834,7 +1834,8 @@ function pauseModelDownload(id) {
   if (ctrl.last) {
     const baseDir = ctrl.baseDir || SHARED_MODELS_DIR;
     const part = GLib.build_filenamev([baseDir, ctrl.last.file + '.part']);
-    sendToUI({ type: 'progress', id, ...ctrl.last, paused: ctrl.paused, downloaded: fileSize(part) });
+    const kind = allLlmModels().some(m => m.id === id) ? 'llm-model' : 'asr-model';
+    sendToUI({ type: 'progress', id, kind, ...ctrl.last, paused: ctrl.paused, downloaded: fileSize(part) });
   }
   sendToUI({ type: 'toast', text: ctrl.paused ? '已暂停下载' : '继续下载' });
 }
@@ -1944,7 +1945,7 @@ async function llmInstallEnv() {
   try {
     llmLog(`安装本地 LLM 环境：${m.name}`);
     const compose = ensureLlmCompose();
-    await ensureLlmFiles(m, llmLog, info => sendToUI({ type: 'progress', id: m.id, ...info }), ctrl);
+    await ensureLlmFiles(m, llmLog, info => sendToUI({ type: 'progress', id: m.id, kind: 'llm-model', ...info }), ctrl);
     llmLog('拉取 llama.cpp 镜像（首次需要下载镜像）…');
     let r = await runCommandStream([DOCKER, 'compose', '-f', compose, 'pull'], llmStreamOnLine);
     if (r.exitCode !== 0) throw new Error('拉取镜像失败，请查看日志');
@@ -2162,7 +2163,7 @@ async function llmDownloadModel(id) {
   const ctrl = getDownloadCtrl(id);
   log(`下载本地 LLM 模型：${m.name}`);
   try {
-    await ensureLlmFiles(m, log, info => sendToUI({ type: 'progress', id, ...info }), ctrl);
+    await ensureLlmFiles(m, log, info => sendToUI({ type: 'progress', id, kind: 'llm-model', ...info }), ctrl);
     log('模型下载完成');
     sendToUI({ type: 'toast', text: `${m.name} 下载完成` });
   } catch (e) {
@@ -3108,7 +3109,7 @@ async function downloadModel(modelId) {
     sendToUI({ type: 'log', text: msg });
   };
   log(`下载模型：${m.name}`);
-  const progress = info => sendToUI({ type: 'progress', id: modelId, ...info });
+  const progress = info => sendToUI({ type: 'progress', id: modelId, kind: 'asr-model', ...info });
   const ctrl = getDownloadCtrl(modelId);
   try {
     await ensureModelFiles(m, log, progress, ctrl);
@@ -3185,7 +3186,7 @@ async function installEnvironment(svcId) {
     const compose = ensureServiceFiles(svc);
     log(`服务目录：${svc.dir}`);
     log(`当前模型：${m.name}`);
-    await ensureModelFiles(m, log, info => sendToUI({ type: 'progress', id: m.id, ...info }), ctrl);
+    await ensureModelFiles(m, log, info => sendToUI({ type: 'progress', id: m.id, kind: 'llm-model', ...info }), ctrl);
     log('构建镜像（首次可能需要几分钟）…');
     const onLine = line => {
       const text = line.length > 300 ? line.slice(0, 300) + '…' : line;
