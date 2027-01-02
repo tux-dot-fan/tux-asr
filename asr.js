@@ -3271,26 +3271,44 @@ async function readCustomKeybindings() {
   return parseStringArray(r.stdout);
 }
 
+/** 合法的 GNOME 自定义快捷键条目必须是 / 开头 / 结尾的 D-Bus 路径；坏条目会让系统「键盘快捷键」面板崩溃。 */
+function isKeybindingPath(p) {
+  return typeof p === 'string' && p.startsWith('/') && p.endsWith('/');
+}
+
 async function installShortcut(binding) {
   const b = String(binding || '').trim() || state.config.shortcut.binding || DEFAULT_BINDING;
-  const list = (await readCustomKeybindings()) || [];
-  if (!list.includes(SHORTCUT_PATH)) list.push(SHORTCUT_PATH);
-  let r = await runCommand(['gsettings', 'set', SHORTCUT_SCHEMA, 'custom-keybindings', toVariantStringArray(list)]);
-  if (r.exitCode !== 0) {
-    sendToUI({ type: 'toast', text: '写入快捷键列表失败：' + lastLine(r.stderr || r.stdout) });
-    return;
+  const rawList = (await readCustomKeybindings()) || [];
+  const dropped = rawList.filter(p => !isKeybindingPath(p));
+  if (dropped.length) {
+    writeLog('shortcut: ignoring invalid custom-keybinding entries: ' + JSON.stringify(dropped));
+    sendToUI({ type: 'toast', text: `已清理 ${dropped.length} 个无效的自定义快捷键条目（它们会导致系统快捷键设置打不开）` });
   }
+  const list = [];
+  for (const p of rawList) {
+    if (!isKeybindingPath(p)) continue;
+    if (!list.includes(p)) list.push(p);
+  }
+  if (!list.includes(SHORTCUT_PATH)) list.push(SHORTCUT_PATH);
+  // 先写好 name / command / binding，再把路径挂进 custom-keybindings 列表，
+  // 避免系统设置面板在中间状态读到缺字段的条目
   const entries = [
     ['name', 'ASR 语音输入'],
     ['command', OVERLAY_TOGGLE_SH],
     ['binding', b],
   ];
+  let r;
   for (const [k, v] of entries) {
     r = await runCommand(['gsettings', 'set', SHORTCUT_KEY_SCHEMA, k, `'${String(v).replace(/'/g, "\\'")}'`]);
     if (r.exitCode !== 0) {
       sendToUI({ type: 'toast', text: `设置快捷键 ${k} 失败：` + lastLine(r.stderr || r.stdout) });
       return;
     }
+  }
+  r = await runCommand(['gsettings', 'set', SHORTCUT_SCHEMA, 'custom-keybindings', toVariantStringArray(list)]);
+  if (r.exitCode !== 0) {
+    sendToUI({ type: 'toast', text: '写入快捷键列表失败：' + lastLine(r.stderr || r.stdout) });
+    return;
   }
   state.config.shortcut.binding = b;
   saveConfig();
@@ -3300,7 +3318,7 @@ async function installShortcut(binding) {
 
 async function uninstallShortcut() {
   const list = (await readCustomKeybindings()) || [];
-  const next = list.filter(p => p !== SHORTCUT_PATH);
+  const next = list.filter(p => isKeybindingPath(p) && p !== SHORTCUT_PATH);
   await runCommand(['gsettings', 'set', SHORTCUT_SCHEMA, 'custom-keybindings', toVariantStringArray(next)]);
   await runCommand(['gsettings', 'reset', SHORTCUT_KEY_SCHEMA, 'name']);
   await runCommand(['gsettings', 'reset', SHORTCUT_KEY_SCHEMA, 'command']);

@@ -1,3 +1,16 @@
+tux-asr (1.4.1-1) unstable; urgency=medium
+
+  * fix(shortcut): sanitize custom-keybindings list and write keys before list
+    - GNOME Control Center's keyboard panel crashes when custom-keybindings
+      contains entries that are not valid D-Bus paths (e.g. a previous script
+      wrote "<Control><Alt>d /path/to/cmd" as one string); isKeybindingPath()
+      now drops such entries on install/uninstall and shows a toast + log
+    - name/command/binding are written before appending the path to the
+      custom-keybindings list, avoiding a transient entry with missing fields
+    - zh/en i18n for the new toast; version 1.4.1
+
+ -- tux.fan <664543912@qq.com>  Fri, 02 Jan 2027 15:00:00 +0800
+
 tux-asr (1.4.0-1) unstable; urgency=medium
 
   * feat(ui): add a Setup wizard as the first sidebar item

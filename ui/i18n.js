@@ -576,6 +576,7 @@ const I18N_BACKEND_PATTERNS = {
     [/^已添加云端模型：(.+)$/s, 'Cloud model added: $1'],
     [/^已删除云端模型：(.+)$/s, 'Cloud model deleted: $1'],
     [/^已切换到 (.+)$/s, 'Switched to $1'],
+    [/^已清理 (\d+) 个无效的自定义快捷键条目（它们会导致系统快捷键设置打不开）$/s, 'Removed $1 invalid custom-keybinding entries (they break the system keyboard shortcuts panel)'],
     [/^无法打开浏览器，请手动访问：(.+)$/s, 'Could not open a browser — visit: $1'],
     [/^注入方式已切换为：(.+)$/s, 'Injection method switched to: $1'],
     [/^该模型是当前使用的本地模型，请先切换再删除$/s, 'This is the local model in use — switch before deleting'],
