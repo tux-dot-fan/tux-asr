@@ -1,3 +1,23 @@
+tux-asr (1.4.2-1) unstable; urgency=medium
+
+  * fix(deps): detect ydotoold daemon and repair uinput permissions
+    - deps.ydotool now checks the binary AND the ydotoold socket
+      ($XDG_RUNTIME_DIR/.ydotool_socket); new reason="daemon" (ydotool
+      installed but ydotoold not running / /dev/uinput permission denied)
+    - one-click Fix ydotool script: install if missing, add user to input
+      group, write /etc/udev/rules.d/99-tux-asr-uinput.rules with
+      TAG+="uaccess", reload/trigger udev, then start ydotool.service as the
+      user and verify the socket; UI shows "修复 ydotool" in the dep banner and
+      wizard step 1 with guidance
+  * fix(shortcut): overlay-toggle.sh fallback marker
+    - if the D-Bus ToggleOverlay call fails, touch
+      $XDG_RUNTIME_DIR/asr-overlay-request before launching; the primary
+      instance consumes it on activate and shows the overlay instead of
+      presenting the main window
+    - zh/en i18n; README notes; version 1.4.2
+
+ -- tux.fan <664543912@qq.com>  Fri, 02 Jan 2027 16:00:00 +0800
+
 tux-asr (1.4.1-1) unstable; urgency=medium
 
   * fix(shortcut): sanitize custom-keybindings list and write keys before list

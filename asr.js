@@ -43,6 +43,7 @@ const MAX_PARTIAL_SECONDS = 45;
 const STATS_INTERVAL_MS = 2500;
 const DISABLE_INJECT = GLib.getenv('ASR_DISABLE_INJECT') === '1';
 const START_OVERLAY = GLib.getenv('ASR_START_OVERLAY') === '1' || ARGV.includes('--overlay');
+const OVERLAY_REQUEST_FILE = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'asr-overlay-request']);
 // --hidden：开机自启 / 后台常驻，不显示主窗口，只保留快捷键（D-Bus）监听
 const HIDDEN = ARGV.includes('--hidden');
 const OVERLAY_TOGGLE_SH = GLib.build_filenamev([APP_DIR, 'overlay-toggle.sh']);
@@ -901,6 +902,19 @@ function hasProgram(name) {
   return Boolean(GLib.find_program_in_path(name));
 }
 
+/** ydotoold 用户守护进程的 socket 路径（可通过 YDOTOOL_SOCKET 覆盖）。 */
+function ydotoolSocketPath() {
+  return GLib.getenv('YDOTOOL_SOCKET') || GLib.build_filenamev([GLib.get_user_runtime_dir(), '.ydotool_socket']);
+}
+
+function ydotoolSocketOk() {
+  try {
+    return GLib.file_test(ydotoolSocketPath(), GLib.FileTest.EXISTS);
+  } catch (e) {
+    return false;
+  }
+}
+
 /** 当前桌面用户名（pkexec 提权时仍用它把用户加进 docker 组）。 */
 function currentUserName() {
   return String(GLib.get_user_name() || 'user').replace(/[^A-Za-z0-9._-]/g, '');
@@ -929,7 +943,14 @@ function depPlan(distro, user) {
         script: `usermod -aG docker ${u}; setfacl -m u:${u}:rw /var/run/docker.sock || true`,
         manual: `sudo usermod -aG docker ${u}   # 然后注销重新登录（或让 docker.sock 对当前用户可写）`,
       },
-      ydotoolInstall: { script: 'apt-get install -y ydotool', manual: 'sudo apt-get install -y ydotool' },
+      ydotoolInstall: {
+        script: 'export DEBIAN_FRONTEND=noninteractive; '
+          + 'if ! command -v ydotool >/dev/null 2>&1; then apt-get update; apt-get install -y ydotool; fi; '
+          + `usermod -aG input ${u}; `
+          + `printf '%s\\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", TAG+="uaccess"' > /etc/udev/rules.d/99-tux-asr-uinput.rules; `
+          + 'udevadm control --reload-rules || true; udevadm trigger --action=change /dev/uinput || true',
+        manual: `sudo apt-get install -y ydotool\nsudo usermod -aG input ${u}\n# 注销重新登录后运行：\nsystemctl --user enable --now ydotool.service`,
+      },
     };
   }
   if (distro.family === 'fedora') {
@@ -947,7 +968,13 @@ function depPlan(distro, user) {
         script: `usermod -aG docker ${u}; setfacl -m u:${u}:rw /var/run/docker.sock || true`,
         manual: `sudo usermod -aG docker ${u}   # 然后注销重新登录`,
       },
-      ydotoolInstall: { script: 'dnf install -y ydotool', manual: 'sudo dnf install -y ydotool' },
+      ydotoolInstall: {
+        script: 'if ! command -v ydotool >/dev/null 2>&1; then dnf install -y ydotool; fi; '
+          + `usermod -aG input ${u}; `
+          + `printf '%s\\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", TAG+="uaccess"' > /etc/udev/rules.d/99-tux-asr-uinput.rules; `
+          + 'udevadm control --reload-rules || true; udevadm trigger --action=change /dev/uinput || true',
+        manual: `sudo dnf install -y ydotool\nsudo usermod -aG input ${u}\n# 注销重新登录后运行：\nsystemctl --user enable --now ydotool.service`,
+      },
     };
   }
   if (distro.family === 'arch') {
@@ -965,7 +992,13 @@ function depPlan(distro, user) {
         script: `usermod -aG docker ${u}; setfacl -m u:${u}:rw /var/run/docker.sock || true`,
         manual: `sudo usermod -aG docker ${u}   # 然后注销重新登录`,
       },
-      ydotoolInstall: { script: 'pacman -S --noconfirm ydotool', manual: 'sudo pacman -S ydotool' },
+      ydotoolInstall: {
+        script: 'if ! command -v ydotool >/dev/null 2>&1; then pacman -S --noconfirm ydotool; fi; '
+          + `usermod -aG input ${u}; `
+          + `printf '%s\\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", TAG+="uaccess"' > /etc/udev/rules.d/99-tux-asr-uinput.rules; `
+          + 'udevadm control --reload-rules || true; udevadm trigger --action=change /dev/uinput || true',
+        manual: `sudo pacman -S --noconfirm ydotool\nsudo usermod -aG input ${u}\n# 注销重新登录后运行：\nsystemctl --user enable --now ydotool.service`,
+      },
     };
   }
   return null;
@@ -1023,8 +1056,14 @@ async function checkDeps() {
       }
     }
   }
+  const ydBin = hasProgram('ydotool');
+  const ydSock = ydBin && ydotoolSocketOk();
   const ydotool = {
-    ok: hasProgram('ydotool'),
+    ok: ydBin && ydSock,
+    binary: ydBin,
+    daemon: ydSock,
+    reason: !ydBin ? 'missing' : (ydSock ? 'ok' : 'daemon'),
+    detail: ydBin && !ydSock ? 'ydotoold 未运行或缺少 /dev/uinput 权限' : '',
     canAuto: Boolean(plan && pkexecOk),
     cmd: plan ? plan.ydotoolInstall.manual : 'Install ydotool',
   };
@@ -1070,7 +1109,8 @@ async function runDepsFix(target) {
   }
   state.depsBusy = true;
   state.depsBusyTarget = target;
-  sendToUI({ type: 'log', text: target === 'ydotool' ? '安装 ydotool（需要管理员授权）…' : '安装 / 修复 Docker 依赖（需要管理员授权）…' });
+  const needInstall = target === 'ydotool' && !deps.ydotool.binary;
+  sendToUI({ type: 'log', text: target === 'ydotool' ? (needInstall ? '安装 ydotool（需要管理员授权）…' : '修复 ydotool 权限并启动 ydotoold（需要管理员授权）…') : '安装 / 修复 Docker 依赖（需要管理员授权）…' });
   refreshStats().catch(logErr);
   const r = await runCommandStream(['pkexec', '/bin/sh', '-c', step.script], line => {
     sendToUI({ type: 'log', text: '  ' + line });
@@ -1078,12 +1118,25 @@ async function runDepsFix(target) {
   state.depsBusy = false;
   state.depsBusyTarget = '';
   if (r.exitCode === 0) {
-    sendToUI({ type: 'toast', text: target === 'ydotool' ? 'ydotool 安装完成' : 'Docker 安装/修复完成' });
+    if (target === 'ydotool') {
+      // pkexec 已经把用户名加入 input 组并写入 uaccess udev 规则；现在以当前用户启动 ydotoold
+      await runCommand(['systemctl', '--user', 'reset-failed', 'ydotool.service']);
+      await runCommand(['systemctl', '--user', 'enable', '--now', 'ydotool.service']);
+      await sleep(700);
+      sendToUI({
+        type: 'toast',
+        text: ydotoolSocketOk()
+          ? 'ydotool 已就绪（ydotoold 已启动）'
+          : 'ydotool 权限已修复，如果仍提示失败请注销重新登录一次',
+      });
+    } else {
+      sendToUI({ type: 'toast', text: 'Docker 安装/修复完成' });
+    }
   } else {
     sendToUI({
       type: 'toast',
       text: target === 'ydotool'
-        ? 'ydotool 安装失败（详见日志）'
+        ? (needInstall ? 'ydotool 安装失败（详见日志）' : '修复 ydotool 失败（详见日志）')
         : 'Docker 安装/修复失败（详见日志）；也可以按提示命令在终端手动执行',
     });
   }
@@ -4174,8 +4227,21 @@ if (ARGV.includes('--smoke')) {
 
 const app = new Adw.Application({ application_id: 'local.asrapp.Asr' });
 
+function consumeOverlayRequest() {
+  try {
+    if (GLib.file_test(OVERLAY_REQUEST_FILE, GLib.FileTest.EXISTS)) {
+      GLib.unlink(OVERLAY_REQUEST_FILE);
+      return true;
+    }
+  } catch (e) {
+    logErr(e);
+  }
+  return false;
+}
+
 app.connect('activate', () => {
-  writeLog(`activate (existing=${Boolean(state.window)})`);
+  const overlayRequested = START_OVERLAY || consumeOverlayRequest();
+  writeLog(`activate (existing=${Boolean(state.window)} overlayRequested=${overlayRequested})`);
   if (!state.pluginInited) {
     state.pluginInited = true;
     loadPluginIndexCache();
@@ -4195,8 +4261,11 @@ app.connect('activate', () => {
   if (!state.controlExport) setupControl();
 
   if (state.window) {
-    state.window.present();
-    if (START_OVERLAY) showOverlay();
+    if (overlayRequested) {
+      showOverlay();
+    } else {
+      state.window.present();
+    }
     return;
   }
 
@@ -4242,10 +4311,10 @@ app.connect('activate', () => {
   toolbar.set_content(webview);
 
   win.set_content(toolbar);
-  if (!START_OVERLAY && !HIDDEN) win.present();
+  if (!overlayRequested && !HIDDEN) win.present();
   webview.load_uri(UI_URI);
 
-  if (START_OVERLAY) quickStartOverlay().catch(logErr);
+  if (overlayRequested) quickStartOverlay().catch(logErr);
 });
 
 app.connect('shutdown', () => {

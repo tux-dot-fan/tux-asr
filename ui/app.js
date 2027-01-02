@@ -33,6 +33,8 @@ const els = {
   btnDepCopy: $('btn-dep-copy'),
   depNote: $('dep-note'),
   depWarnYdotool: $('dep-warn-ydotool'),
+  depYdotoolTitle: $('dep-ydotool-title'),
+  depYdotoolText: $('dep-ydotool-text'),
   depYdotoolCmd: $('dep-ydotool-cmd'),
   btnDepYdotoolFix: $('btn-dep-ydotool-fix'),
   btnDepYdotoolCopy: $('btn-dep-ydotool-copy'),
@@ -581,18 +583,25 @@ function wizardStepDeps(w) {
   }));
 
   const ydActions = [];
+  const ydDaemon = Boolean(w.ydotool && w.ydotool.reason === 'daemon');
   if (!w.ydotoolOk) {
     if (w.ydotool.canAuto) {
-      ydActions.push({ text: t('安装 ydotool'), disabled: Boolean(w.deps.busy), onClick: () => native('deps:fix-ydotool') });
+      ydActions.push({
+        text: ydDaemon ? t('修复 ydotool') : t('安装 ydotool'),
+        disabled: Boolean(w.deps.busy),
+        onClick: () => native('deps:fix-ydotool'),
+      });
     }
     if (w.ydotool.cmd) ydActions.push({ text: t('复制命令'), onClick: () => native('copy', { text: w.ydotool.cmd }) });
   }
   body.appendChild(wizRow({
     title: t('ydotool（可选）'),
-    badges: [{ text: w.ydotoolOk ? t('已安装') : t('未安装'), cls: w.ydotoolOk ? 'running' : 'missing' }],
+    badges: [{ text: w.ydotoolOk ? t('已安装') : (ydDaemon ? t('守护进程未运行') : t('未安装')), cls: w.ydotoolOk ? 'running' : 'missing' }],
     meta: w.ydotoolOk
       ? t('没有 tux-im 时，用它发送 Ctrl+V 把文本注入输入框。')
-      : t('没有 tux-im 时的回退注入方式；如果已启用 tux-im，可以不装。'),
+      : ydDaemon
+        ? t('ydotool 已安装但 ydotoold 没有运行（缺少 /dev/uinput 权限）：点「修复 ydotool」会把当前用户加入 input 组并启动服务。')
+        : t('没有 tux-im 时的回退注入方式；如果已启用 tux-im，可以不装。'),
     actions: ydActions,
   }));
   card.appendChild(body);
@@ -1800,11 +1809,22 @@ function renderDeps(deps) {
     if (y.ok) {
       els.depWarnYdotool.hidden = true;
     } else {
+      const daemonIssue = y.reason === 'daemon';
       els.depWarnYdotool.hidden = false;
+      if (els.depYdotoolTitle) {
+        els.depYdotoolTitle.textContent = daemonIssue ? t('ydotool 已安装，但 ydotoold 没有运行') : t('文本注入组件 ydotool 未安装');
+      }
+      if (els.depYdotoolText) {
+        els.depYdotoolText.textContent = daemonIssue
+          ? t('ydotool 需要后台守护进程 ydotoold 和 /dev/uinput 权限。当前用户可能还没有 input 组权限，导致 ydotoold 启动失败（failed to open uinput device: Permission denied）。点「修复 ydotool」会把当前用户加入 input 组、写入 uaccess 规则并启动 ydotool.service。')
+          : t('没装 ydotool 时：如果 tux-im 可用仍会通过 IBus 直接提交；否则识别结果只会复制到剪贴板，需要你手动按 Ctrl+V 粘贴。安装 ydotool 并让 ydotoold 运行后可恢复回退注入。');
+      }
       els.depYdotoolCmd.textContent = y.cmd || '';
       els.btnDepYdotoolFix.hidden = !y.canAuto;
       els.btnDepYdotoolFix.disabled = Boolean(deps.busy);
-      els.btnDepYdotoolFix.textContent = (deps.busy && deps.busyTarget === 'ydotool') ? t('安装中…（日志里有进度）') : t('安装 ydotool');
+      els.btnDepYdotoolFix.textContent = (deps.busy && deps.busyTarget === 'ydotool')
+        ? t('安装中…（日志里有进度）')
+        : (daemonIssue ? t('修复 ydotool') : t('安装 ydotool'));
       els.depYdotoolNote.textContent = y.canAuto ? t('需要管理员密码') : t('当前系统无法自动安装，请复制命令手动执行');
     }
   }

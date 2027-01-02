@@ -101,7 +101,7 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 **Dependency check (guided setup)**
 - Every refresh inspects Docker in four stages — binary present → `docker info` (daemon reachable) → permission (`permission denied` on the socket) → `docker compose version` (v2 plugin) — plus whether `ydotool` is on `PATH`
 - When something is missing a banner appears at the top of the ASR engine page: what is wrong, a copyable command for your distro (Debian/Ubuntu, Fedora, Arch), and a **one-click button** that runs the fix through `pkexec` (admin password dialog): installs `docker.io`/`moby-engine`/`docker` + the compose plugin, enables the daemon, adds you to the `docker` group and grants an ACL on `/var/run/docker.sock` so it works without re-login; the command output streams into Logs
-- `ydotool` is a separate, non-blocking banner ("does not affect recognition"): without it transcripts only go to the clipboard
+- `ydotool` is a separate, non-blocking banner ("does not affect recognition"): it checks both the binary and the running `ydotoold` socket (`$XDG_RUNTIME_DIR/.ydotool_socket`). If `ydotoold` failed because the user lacks `/dev/uinput` permission, **Fix ydotool** adds you to the `input` group, writes a `uaccess` udev rule and starts `ydotool.service`; without it transcripts only go to the clipboard
 - The sidebar status pill names the problem directly (`Docker not installed` / `Docker not running` / `No Docker permission` / `Compose plugin missing`) instead of just showing the service as stopped
 - On distros the app does not recognise (or without `pkexec`) the button is hidden and only the copyable manual command is shown
 
@@ -244,16 +244,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.4.1-1_all.deb
+sudo apt install ./tux-asr_1.4.2-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.4.1-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.4.2-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.4.1-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.4.2-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-1.4.1.tar.gz && cd tux-asr-1.4.1 && ./launch.sh
+tar -xzf tux-asr-1.4.2.tar.gz && cd tux-asr-1.4.2 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -268,7 +268,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~189 KB package is an advantage
 
-The `.deb` is **189 KB** (`tux-asr_1.4.1-1_all.deb`), the `.rpm` 195 KB, the Arch package 186 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **189 KB** (`tux-asr_1.4.2-1_all.deb`), the `.rpm` 195 KB, the Arch package 186 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -276,7 +276,7 @@ The `.deb` is **189 KB** (`tux-asr_1.4.1-1_all.deb`), the `.rpm` 195 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_1.4.1-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_1.4.2-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.

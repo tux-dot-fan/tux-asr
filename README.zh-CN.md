@@ -99,7 +99,7 @@
 **依赖检查（引导安装）**
 - 每次刷新都会检查 Docker 的四步：可执行文件是否存在 → `docker info`（daemon 能否连上）→ 权限（socket 报 `permission denied`）→ `docker compose version`（v2 插件），以及 `ydotool` 是否在 `PATH` 里
 - 缺东西时在 ASR 引擎页顶部弹出提示卡：说明哪里不对、给出对应发行版（Debian/Ubuntu、Fedora、Arch）可复制的命令，并有**一键按钮**走 `pkexec` 弹管理员密码窗口自动修复：安装 `docker.io`/`moby-engine`/`docker` 与 compose 插件、启动 daemon、把当前用户加入 `docker` 组并给 `/var/run/docker.sock` 临时 ACL（立即生效，免重新登录），命令输出实时写到「日志」页
-- `ydotool` 单独用一条不阻塞的提示卡（标注「不影响识别」）：没装时识别结果只会复制到剪贴板
+- `ydotool` 单独用一条不阻塞的提示卡（标注「不影响识别」）：同时检查可执行文件和运行中的 `ydotoold` socket（`$XDG_RUNTIME_DIR/.ydotool_socket`）。如果 `ydotoold` 因缺少 `/dev/uinput` 权限启动失败，「修复 ydotool」会把当前用户加入 `input` 组、写入 `uaccess` udev 规则并启动 `ydotool.service`；不可用时识别结果只会复制到剪贴板
 - 侧栏底部状态胶囊直接写原因（未安装 Docker / Docker 未运行 / 无 Docker 权限 / 缺少 Compose 插件），而不是只显示服务已停止
 - 不认识的发行版（或没有 `pkexec`）会隐藏一键按钮，只保留可复制的命令
 
@@ -246,16 +246,16 @@ asr/
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.4.1-1_all.deb
+sudo apt install ./tux-asr_1.4.2-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.4.1-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.4.2-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.4.1-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.4.2-1-any.pkg.tar.zst
 
 # 其它发行版 / 不想用 root
-tar -xzf tux-asr-1.4.1.tar.gz && cd tux-asr-1.4.1 && ./launch.sh
+tar -xzf tux-asr-1.4.2.tar.gz && cd tux-asr-1.4.2 && ./launch.sh
 ```
 
 包装的是 `/usr/bin/tux-asr`、`/usr/lib/tux-asr` 里的主体和菜单入口；装完后从应用菜单打开 **ASR 语音输入法**。
@@ -270,7 +270,7 @@ tar -xzf tux-asr-1.4.1.tar.gz && cd tux-asr-1.4.1 && ./launch.sh
 
 ### 包只有几十 KB，为什么反而是优势
 
-`.deb` 只有 **189 KB**（`tux-asr_1.4.1-1_all.deb`），`.rpm` 195 KB，Arch 包 186 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
+`.deb` 只有 **189 KB**（`tux-asr_1.4.2-1_all.deb`），`.rpm` 195 KB，Arch 包 186 KB。小不是因为功能残缺，而是因为它**什么都不捆**：
 
 - GTK 4、WebKitGTK 6.0、libadwaita、GJS、PipeWire、`curl`、`notify-send` 全部写进 `Depends`，由**发行版自己**安装，天然和你正在用的桌面会话配套，绝不会出现「应用自带一份 GTK/WebKit 和系统那份打架」。
 - 识别引擎（sherpa-onnx）在 Docker 镜像里，模型（每个 80–375 MB）由界面「安装环境」时按需下载。
@@ -278,7 +278,7 @@ tar -xzf tux-asr-1.4.1.tar.gz && cd tux-asr-1.4.1 && ./launch.sh
 
 这样换来的是：
 
-1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.4.1-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
+1. **一个发行版家族只需要一个文件，不用按版本挑。** `tux-asr_1.4.2-1_all.deb` 是 Ubuntu/Debian 唯一的包 —— 不存在「24.04 版」和「26.04 版」之分，`apt` 会从你的软件源里自动配好对应的 GTK/WebKit/libadwaita（我们只卡真正用到的两个 API：`gjs >= 1.72`、`libadwaita >= 1.4`）。同一个下载文件装在 Debian 13、Debian 14、Ubuntu 24.04、Ubuntu 26.04、Mint 22、Pop!_OS 上都行。
 2. **不捆运行时，安全更新不滞后。** 发行版一修 WebKitGTK 的 CVE，这个应用自动跟着吃到补丁；而自带 WebKit 的 AppImage / Flatpak 会继续用几个月前的旧版本。
 3. **装、升级、卸载都是毫秒级**：对已经在跑 GNOME 桌面的用户来说不用再下 200–300 MB；缺依赖时 `apt` / `dnf` / `pacman` 直接告诉你装哪个包，而不是应用启动时才崩。
 4. **可审计、可校验**：`dpkg-deb -c` 只列出 20 来个文本文件（JS/HTML/CSS + 两个模板），每个 Release 都带 `SHA256SUMS`。

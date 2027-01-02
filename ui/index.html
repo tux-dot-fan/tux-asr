@@ -113,10 +113,10 @@
 
         <div class="card dep-card dep-info" id="dep-warn-ydotool" hidden>
           <div class="card-head">
-            <h3>文本注入组件 ydotool 未安装</h3>
+            <h3 id="dep-ydotool-title">文本注入组件 ydotool 未安装</h3>
             <span class="hint" style="margin:0">不影响识别</span>
           </div>
-          <p class="hint">没装 ydotool 时：如果 tux-im 可用仍会通过 IBus 直接提交；否则识别结果只会复制到剪贴板，需要你手动按 Ctrl+V 粘贴。安装 ydotool 并让 ydotoold 运行后可恢复回退注入。</p>
+          <p class="hint" id="dep-ydotool-text">没装 ydotool 时：如果 tux-im 可用仍会通过 IBus 直接提交；否则识别结果只会复制到剪贴板，需要你手动按 Ctrl+V 粘贴。安装 ydotool 并让 ydotoold 运行后可恢复回退注入。</p>
           <pre class="cmd-block" id="dep-ydotool-cmd"></pre>
           <div class="btn-row wrap" style="margin-top:10px">
             <button id="btn-dep-ydotool-fix" class="btn primary">安装 ydotool</button>
