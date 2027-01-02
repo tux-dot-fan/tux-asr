@@ -348,6 +348,7 @@
           </div>
           <p class="hint" id="tuxim-desc" style="margin-top:0">—</p>
           <div class="btn-row" style="margin-top:10px">
+            <button id="btn-diag-tuxim" class="btn ghost" type="button" hidden>诊断</button>
             <button id="btn-open-tuxim" class="btn primary" type="button">获取 tux-im（GitHub）</button>
           </div>
         </div>
@@ -458,6 +459,21 @@
         </div>
       </div>
       <p class="hint modal-foot" id="ai-models-hint">—</p>
+    </div>
+  </div>
+
+  <div id="tuxim-diag-modal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tuxim-diag-title">
+      <div class="modal-head">
+        <h2 id="tuxim-diag-title">tux-im 诊断</h2>
+        <div class="btn-row">
+          <button id="btn-tuxim-diag-copy" class="btn ghost" type="button">复制结果</button>
+          <button id="btn-tuxim-diag-close" class="btn ghost" type="button" aria-label="关闭" title="关闭">✕</button>
+        </div>
+      </div>
+      <p class="hint" id="tuxim-diag-status" style="margin:8px 0">—</p>
+      <div class="modal-body" id="tuxim-diag-body"></div>
+      <p class="hint modal-foot" id="tuxim-diag-foot">在终端手动验证：gdbus call --session --dest org.tuxdotfan.TuxIm --object-path /org/tuxdotfan/TuxIm --method org.tuxdotfan.TuxIm.v1.GetStatus</p>
     </div>
   </div>
 

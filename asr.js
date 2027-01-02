@@ -3807,6 +3807,213 @@ async function tryTuxImCommit(text) {
   return ok;
 }
 
+/* ------------------------------ tux-im 诊断（给用户和开发看的检查清单） ------------------------------ */
+
+function dbusErrText(e) {
+  return String((e && (e.message || e)) || '').slice(0, 400);
+}
+
+function sessionBusCall(conn, dest, path, iface, method, params, replyType, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    conn.call(dest, path, iface, method, params, new GLib.VariantType(replyType), Gio.DBusCallFlags.NONE, timeoutMs, null, (c, res) => {
+      try {
+        resolve(c.call_finish(res));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+function findTuxImIbusComponents() {
+  const dirs = [
+    '/usr/share/ibus/component',
+    '/usr/local/share/ibus/component',
+    GLib.build_filenamev([GLib.get_user_data_dir(), 'ibus', 'component']),
+  ];
+  const found = [];
+  for (const d of dirs) {
+    try {
+      const dir = Gio.File.new_for_path(d);
+      if (!dir.query_exists(null)) continue;
+      const en = dir.enumerate_children('standard::name,standard::type', Gio.FileQueryInfoFlags.NONE, null);
+      let info;
+      while ((info = en.next_file(null))) {
+        if (info.get_file_type() !== Gio.FileType.REGULAR) continue;
+        const name = info.get_name();
+        if (!/\.xml$/i.test(name)) continue;
+        const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([d, name]));
+        if (!ok || !bytes) continue;
+        if (/tux[-_]?im/i.test(new TextDecoder().decode(bytes))) found.push(name);
+      }
+      try { en.close(null); } catch (e) { /* ignore */ }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  return found;
+}
+
+function findTuxImEngineProcesses() {
+  const out = [];
+  try {
+    const dir = Gio.File.new_for_path('/proc');
+    const en = dir.enumerate_children('standard::name,standard::type', Gio.FileQueryInfoFlags.NONE, null);
+    let info;
+    while ((info = en.next_file(null))) {
+      const name = info.get_name();
+      if (!/^\d+$/.test(name)) continue;
+      try {
+        const [ok, bytes] = GLib.file_get_contents(`/proc/${name}/cmdline`);
+        if (!ok || !bytes) continue;
+        const cmd = new TextDecoder().decode(bytes).replace(/\0/g, ' ').trim();
+        if (cmd.includes('ibus-engine-tux-im')) out.push(`${name}: ${cmd.slice(0, 160)}`);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    try { en.close(null); } catch (e) { /* ignore */ }
+  } catch (e) {
+    /* ignore */
+  }
+  return out;
+}
+
+async function diagnoseTuxIm() {
+  const report = { ts: Date.now(), checks: [], code: '', params: {}, cachedPresent: Boolean(state.tuximPresent) };
+  const add = (id, status, params = {}) => report.checks.push({ id, status, params });
+
+  let conn = null;
+  try {
+    conn = Gio.bus_get_sync(Gio.BusType.SESSION, null);
+    add('session_bus', 'ok', { addr: GLib.getenv('DBUS_SESSION_BUS_ADDRESS') || 'session bus' });
+  } catch (e) {
+    const error = dbusErrText(e);
+    add('session_bus', 'fail', { error });
+    report.code = 'bus_error';
+    report.params = { error };
+    writeLog('tuxim diagnosis: ' + JSON.stringify(report));
+    sendToUI({ type: 'tuxim:diagnosis', report });
+    return report;
+  }
+
+  const nameOwner = async (name) => {
+    const r = await sessionBusCall(conn, 'org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner', new GLib.Variant('(s)', [name]), '(b)', 1000);
+    return Boolean(r.deep_unpack()[0]);
+  };
+  const getOwner = async (name) => {
+    const r = await sessionBusCall(conn, 'org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetNameOwner', new GLib.Variant('(s)', [name]), '(s)', 1000);
+    return String(r.deep_unpack()[0] || '');
+  };
+
+  // 1) org.tuxdotfan.TuxIm name owner
+  let hasOwner = false;
+  let owner = '';
+  try {
+    hasOwner = await nameOwner(TUXIM_BUS_NAME);
+    if (hasOwner) {
+      try { owner = await getOwner(TUXIM_BUS_NAME); } catch (e) { owner = ''; }
+      add('name_owner', 'ok', { name: TUXIM_BUS_NAME, owner });
+    } else {
+      add('name_owner', 'fail', { name: TUXIM_BUS_NAME });
+    }
+  } catch (e) {
+    add('name_owner', 'fail', { name: TUXIM_BUS_NAME, error: dbusErrText(e) });
+  }
+
+  // 2) IBus daemon
+  let ibusDown = false;
+  try {
+    const ibusOnline = await nameOwner('org.freedesktop.IBus');
+    ibusDown = !ibusOnline;
+    add('ibus_daemon', ibusOnline ? 'ok' : 'fail', {});
+  } catch (e) {
+    add('ibus_daemon', 'fail', { error: dbusErrText(e) });
+  }
+
+  // 3) current IBus engine (via ibus CLI)
+  let engineKnown = false;
+  let currentEngine = '';
+  if (hasProgram('ibus')) {
+    const r = await runCommand(['ibus', 'engine']);
+    const out = String(r.stdout || '').trim();
+    if (r.exitCode === 0 && out) {
+      engineKnown = true;
+      currentEngine = out;
+      add('ibus_engine', /tux/i.test(out) ? 'ok' : 'warn', { engine: out });
+    } else {
+      add('ibus_engine', 'warn', { error: lastLine(r.stderr || r.stdout) || `ibus engine exit=${r.exitCode}` });
+    }
+  } else {
+    add('ibus_engine', 'warn', { noCmd: true });
+  }
+
+  // 4) installed IBus component files mentioning tux-im
+  const components = findTuxImIbusComponents();
+  add('component', components.length ? 'ok' : 'fail', { files: components.join(', ') });
+
+  // 4b) running tux-im engine process
+  const engineProcs = findTuxImEngineProcesses();
+  add('engine_process', engineProcs.length ? 'ok' : 'fail', { procs: engineProcs.join(' | ') });
+
+  // 5) interface presence + GetStatus (only when the name is owned)
+  let statusOk = false;
+  let statusError = '';
+  let statusInfo = null;
+  if (!hasOwner) {
+    add('interface', 'warn', { skipped: true });
+    add('get_status', 'warn', { skipped: true });
+  } else {
+    try {
+      const r = await sessionBusCall(conn, TUXIM_BUS_NAME, TUXIM_OBJECT_PATH, 'org.freedesktop.DBus.Introspectable', 'Introspect', new GLib.Variant('()', []), '(s)', 1000);
+      const xml = String(r.deep_unpack()[0] || '');
+      const hasIface = xml.includes(TUXIM_IFACE);
+      add('interface', hasIface ? 'ok' : 'fail', hasIface ? { iface: TUXIM_IFACE } : { missing: true, iface: TUXIM_IFACE });
+    } catch (e) {
+      add('interface', 'fail', { error: dbusErrText(e) });
+    }
+    try {
+      const r = await sessionBusCall(conn, TUXIM_BUS_NAME, TUXIM_OBJECT_PATH, TUXIM_IFACE, 'GetStatus', new GLib.Variant('()', []), '(a{sv})', 1000);
+      const dict = r.deep_unpack()[0] || {};
+      statusInfo = {
+        api: Number(unwrapVariantValue(dict.api_version) ?? 0),
+        enabled: Boolean(unwrapVariantValue(dict.enabled)),
+        focus: Boolean(unwrapVariantValue(dict.has_focus)),
+        engine: String(unwrapVariantValue(dict.engine) || ''),
+        caps: (() => { const c = unwrapVariantValue(dict.capabilities); return Array.isArray(c) ? c.join(', ') : ''; })(),
+      };
+      statusOk = true;
+      add('get_status', 'ok', statusInfo);
+    } catch (e) {
+      statusError = dbusErrText(e);
+      add('get_status', 'fail', { error: statusError });
+    }
+  }
+
+  if (hasOwner && statusOk && statusInfo) {
+    report.code = 'ready';
+    report.params = { ...statusInfo };
+  } else if (hasOwner) {
+    report.code = 'protocol_error';
+    report.params = { error: statusError };
+  } else if (ibusDown) {
+    report.code = 'ibus_down';
+  } else if (engineKnown && currentEngine && !/tux/i.test(currentEngine)) {
+    report.code = 'not_active_engine';
+    report.params = { engine: currentEngine };
+  } else if (!components.length) {
+    report.code = 'component_missing';
+  } else if (engineProcs.length) {
+    report.code = 'engine_without_service';
+    report.params = { procs: engineProcs.join(' | ') };
+  } else {
+    report.code = 'service_missing';
+  }
+  writeLog('tuxim diagnosis: ' + JSON.stringify(report));
+  sendToUI({ type: 'tuxim:diagnosis', report });
+  return report;
+}
+
 async function injectText(text) {
   if (!text) return;
   const method = injectMethod();
@@ -4149,6 +4356,11 @@ function handleMessage(raw, view) {
       break;
     case 'wizard:finish':
       finishWizard();
+      break;
+    case 'tuxim:diagnose':
+      diagnoseTuxIm().catch(e => {
+        sendToUI({ type: 'tuxim:diagnosis', report: { ts: Date.now(), checks: [], code: 'internal_error', params: { error: String(e.message || e) } } });
+      });
       break;
     case 'history:clear':
       clearHistory();

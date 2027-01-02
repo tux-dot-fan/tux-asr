@@ -91,6 +91,12 @@ const els = {
   tuximStatus: $('tuxim-status'),
   tuximDesc: $('tuxim-desc'),
   btnOpenTuxim: $('btn-open-tuxim'),
+  btnDiagTuxim: $('btn-diag-tuxim'),
+  tuximDiagModal: $('tuxim-diag-modal'),
+  tuximDiagStatus: $('tuxim-diag-status'),
+  tuximDiagBody: $('tuxim-diag-body'),
+  btnTuximDiagCopy: $('btn-tuxim-diag-copy'),
+  btnTuximDiagClose: $('btn-tuxim-diag-close'),
   autostart: $('autostart-enabled'),
   correctEnabled: $('correct-enabled'),
   shortcutStatus: $('shortcut-status'),
@@ -155,6 +161,8 @@ const ui = {
   wizardTouched: false,
   wizardInit: false,
   wizardSig: '',
+  tuximDiagReport: null,
+  tuximDiagText: '',
   aiTab: 'cloud',
   aiModelsSig: '',
   aiPageSig: '',
@@ -579,7 +587,10 @@ function wizardStepDeps(w) {
     meta: w.tuximPresent
       ? t('已检测到 tux-im 的 IBus 服务：激活 tux-im 且有焦点输入框时，识别结果会直接通过 IBus 提交。')
       : t('推荐安装：tux-im 是 IBus 输入法引擎，识别结果会直接提交到输入框，不覆盖剪贴板、不依赖 ydotool。'),
-    actions: [{ text: t('获取 tux-im（GitHub）'), onClick: () => native('open-url', { url: 'https://github.com/tux-dot-fan/tux-im' }) }],
+    actions: [
+      ...(w.tuximPresent ? [] : [{ text: t('诊断'), onClick: () => openTuximDiag() }]),
+      { text: t('获取 tux-im（GitHub）'), onClick: () => native('open-url', { url: 'https://github.com/tux-dot-fan/tux-im' }) },
+    ],
   }));
 
   const ydActions = [];
@@ -879,6 +890,153 @@ function renderWizard(force) {
   else if (step === 4) card = wizardStepShortcut(w);
   else card = wizardStepDone(w);
   els.wizardBody.appendChild(card);
+}
+
+/* ---------- tux-im 诊断 ---------- */
+
+function tuximDiagCheckText(c) {
+  const p = c.params || {};
+  const yes = (v) => (v ? 'true' : 'false');
+  switch (c.id) {
+    case 'session_bus':
+      return {
+        title: t('Session bus 连接'),
+        detail: c.status === 'ok'
+          ? t('已连接（{addr}）', { addr: p.addr || 'session bus' })
+          : t('连接失败：{error}', { error: p.error || '—' }),
+      };
+    case 'name_owner':
+      return {
+        title: t('D-Bus 服务名 {name}', { name: p.name || 'org.tuxdotfan.TuxIm' }),
+        detail: c.status === 'ok'
+          ? t('已注册，拥有者 {owner}', { owner: p.owner || '—' })
+          : p.error
+            ? t('检查失败：{error}', { error: p.error })
+            : t('session bus 上没有进程拥有这个名字'),
+      };
+    case 'ibus_daemon':
+      return {
+        title: t('IBus 守护进程'),
+        detail: c.status === 'ok'
+          ? t('org.freedesktop.IBus 在线，输入法服务在运行')
+          : p.error
+            ? t('检查失败：{error}', { error: p.error })
+            : t('org.freedesktop.IBus 不存在：IBus 没有运行'),
+      };
+    case 'ibus_engine':
+      return {
+        title: t('当前 IBus 输入法'),
+        detail: c.status === 'ok'
+          ? t('当前引擎：{engine}', { engine: p.engine || '—' })
+          : p.engine
+            ? t('当前引擎：{engine}（不是 tux-im）', { engine: p.engine })
+            : p.noCmd
+              ? t('没有找到 ibus 命令，无法读取当前输入法')
+              : t('读取失败：{error}', { error: p.error || '—' }),
+      };
+    case 'component':
+      return {
+        title: t('IBus 组件文件'),
+        detail: c.status === 'ok'
+          ? t('在组件目录找到：{files}', { files: p.files || '' })
+          : t('没有在 IBus 组件目录（/usr/share/ibus/component 等）找到 tux-im 组件'),
+      };
+    case 'engine_process':
+      return {
+        title: t('tux-im 引擎进程'),
+        detail: c.status === 'ok'
+          ? t('找到进程：{procs}', { procs: p.procs || '' })
+          : t('没有找到 ibus-engine-tux-im 运行中的进程（tux-im 引擎未启动）'),
+      };
+    case 'interface':
+      return {
+        title: t('D-Bus 接口 {iface}', { iface: p.iface || 'org.tuxdotfan.TuxIm.v1' }),
+        detail: p.skipped
+          ? t('跳过：服务名未注册，没有可调用的对象')
+          : c.status === 'ok'
+            ? t('对象 /org/tuxdotfan/TuxIm 上存在该接口')
+            : p.missing
+              ? t('对象在线，但没有找到该接口（tux-im 版本可能较旧）')
+              : t('检查失败：{error}', { error: p.error || '—' }),
+      };
+    case 'get_status':
+      return {
+        title: t('GetStatus 调用'),
+        detail: p.skipped
+          ? t('跳过：服务名未注册')
+          : c.status === 'ok'
+            ? t('返回：api_version={api}, enabled={enabled}, has_focus={focus}, engine={engine}', {
+                api: p.api, enabled: yes(p.enabled), focus: yes(p.focus), engine: p.engine || '—',
+              })
+            : t('调用失败：{error}', { error: p.error || '—' }),
+      };
+    default:
+      return { title: c.id, detail: JSON.stringify(p) };
+  }
+}
+
+function tuximDiagConclusion(report) {
+  const p = (report && report.params) || {};
+  switch (report && report.code) {
+    case 'ready':
+      return t('tux-im 已响应协议 v1（enabled={enabled}，has_focus={focus}，engine={engine}）。如果界面仍显示未连接，稍后会自动刷新。', {
+        enabled: p.enabled ? 'true' : 'false', focus: p.focus ? 'true' : 'false', engine: p.engine || '—',
+      });
+    case 'protocol_error':
+      return t('服务名在线，但协议调用失败：tux-im 可能尚未实现协议 v1、版本不兼容，或引擎状态异常。（{error}）', { error: p.error || '—' });
+    case 'ibus_down':
+      return t('IBus 守护进程没有运行，tux-im 无法作为输入法启动，D-Bus 服务也就不存在。');
+    case 'not_active_engine':
+      return t('当前 IBus 输入法是 {engine}，不是 tux-im。tux-im 的引擎进程通常只有成为当前输入法时才会启动，所以它的 D-Bus 服务目前不存在；切换到 tux-im 输入法后再诊断。', { engine: p.engine || '—' });
+    case 'component_missing':
+      return t('系统里没有找到 tux-im 的 IBus 组件文件：可能还没安装 tux-im，或它安装在非标准位置。');
+    case 'engine_without_service':
+      return t('找到了 tux-im 引擎进程（{procs}），但 D-Bus 服务名没有注册：这个版本可能还没有实现协议 v1 的 D-Bus 服务，或引擎尚未初始化完成。', { procs: p.procs || '—' });
+    case 'service_missing':
+      return t('tux-im 的 IBus 组件文件存在，但没有找到正在运行的 tux-im 引擎进程，D-Bus 服务名也没有注册：请确认 tux-im 输入法已经启用（把当前输入法切换到 tux-im 会启动它的引擎）。');
+    case 'bus_error':
+      return t('无法连接 session bus：{error}', { error: p.error || '—' });
+    case 'internal_error':
+      return t('诊断过程出错：{error}', { error: p.error || '—' });
+    default:
+      return t('诊断完成，但无法判断原因。');
+  }
+}
+
+function openTuximDiag() {
+  if (!els.tuximDiagModal) return;
+  ui.tuximDiagReport = null;
+  ui.tuximDiagText = '';
+  els.tuximDiagModal.hidden = false;
+  els.tuximDiagStatus.textContent = t('正在诊断…');
+  els.tuximDiagBody.textContent = '';
+  native('tuxim:diagnose');
+}
+
+function renderTuximDiag(report) {
+  if (!els.tuximDiagBody) return;
+  ui.tuximDiagReport = report;
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  const conclusion = tuximDiagConclusion(report);
+  els.tuximDiagStatus.textContent = conclusion;
+  els.tuximDiagBody.textContent = '';
+  let text = `${t('tux-im 诊断')}\n${t('结论')}: ${conclusion}\n`;
+  for (const c of checks) {
+    const { title, detail } = tuximDiagCheckText(c);
+    const statusText = c.status === 'ok' ? t('通过') : c.status === 'fail' ? t('失败') : t('注意');
+    const cls = c.status === 'ok' ? 'running' : c.status === 'fail' ? 'missing' : 'stopped';
+    const row = el('div', 'wizard-row');
+    const main = el('div', 'wizard-row-main');
+    const titleEl = el('div', 'wizard-row-title');
+    titleEl.appendChild(document.createTextNode(title));
+    titleEl.appendChild(el('span', 'badge ' + cls, statusText));
+    main.appendChild(titleEl);
+    main.appendChild(el('div', 'wizard-row-meta', detail));
+    row.appendChild(main);
+    els.tuximDiagBody.appendChild(row);
+    text += `[${statusText}] ${title}: ${detail}\n`;
+  }
+  ui.tuximDiagText = text;
 }
 
 /* ---------- 下载管理 ---------- */
@@ -1898,9 +2056,11 @@ function onStats(msg) {
             : t('已检测到 tux-im 的 IBus 服务：在 tux-im 激活且有焦点输入框时，识别结果会直接通过 IBus 提交，不覆盖剪贴板。');
           els.btnOpenTuxim.className = 'btn ghost';
           els.btnOpenTuxim.textContent = t('查看 tux-im 项目');
+          if (els.btnDiagTuxim) els.btnDiagTuxim.hidden = true;
         } else {
           els.tuximStatus.className = 'badge missing';
           els.tuximStatus.textContent = t('未检测到');
+          if (els.btnDiagTuxim) els.btnDiagTuxim.hidden = false;
           els.tuximDesc.textContent = method === 'clipboard'
             ? t('当前注入方式为剪贴板 + ydotool；推荐安装 tux-im 并改用自动模式：识别结果通过 IBus 直接提交到输入框，不覆盖剪贴板、不依赖 ydotool。')
             : t('推荐安装 tux-im：它是 IBus 输入法引擎，识别结果会通过 IBus 直接提交到当前输入框——不覆盖剪贴板、不依赖 ydotool，也不会遇到 Ctrl+V 粘贴失败。当前未检测到 tux-im，自动模式会回退到剪贴板 + ydotool。');
@@ -2098,6 +2258,9 @@ window.__asrNative = (msg) => {
     case 'stats':
       onStats(msg);
       break;
+    case 'tuxim:diagnosis':
+      renderTuximDiag(msg.report || { checks: [], code: '', params: {} });
+      break;
     case 'state':
       onState(msg);
       break;
@@ -2250,6 +2413,18 @@ els.injectMethod.addEventListener('change', () => {
 
 els.btnOpenTuxim.addEventListener('click', () => {
   native('open-url', { url: 'https://github.com/tux-dot-fan/tux-im' });
+});
+
+els.btnDiagTuxim.addEventListener('click', () => openTuximDiag());
+els.btnTuximDiagClose.addEventListener('click', () => {
+  els.tuximDiagModal.hidden = true;
+});
+els.tuximDiagModal.addEventListener('click', (ev) => {
+  if (ev.target === els.tuximDiagModal) els.tuximDiagModal.hidden = true;
+});
+els.btnTuximDiagCopy.addEventListener('click', () => {
+  if (!ui.tuximDiagText) return;
+  native('copy', { text: ui.tuximDiagText });
 });
 
 els.autostart.addEventListener('change', () => {

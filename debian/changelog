@@ -1,3 +1,21 @@
+tux-asr (1.5.0-1) unstable; urgency=medium
+
+  * feat(ui): tux-im diagnostics dialog when tux-im is not detected
+    - "诊断" / Diagnose button in the Shortcut / Overlay tux-im card (hidden
+      when connected) and in wizard step 1; opens a modal with a live checklist
+    - backend tuxim:diagnose runs: session bus connection, org.tuxdotfan.TuxIm
+      name owner, IBus daemon (org.freedesktop.IBus), current IBus engine via
+      ibus CLI, tux-im IBus component files, running ibus-engine-tux-im
+      process (scanned from /proc), interface presence and GetStatus call;
+      each check pass/fail/warning with details
+    - plain-language conclusions for ready / protocol_error / ibus_down /
+      not_active_engine / component_missing / engine_without_service /
+      service_missing; manual gdbus command hint and Copy results button;
+      report logged as tuxim diagnosis in app log; zh/en i18n; README +
+      13-tuxim-diag screenshots; version 1.5.0
+
+ -- tux.fan <664543912@qq.com>  Fri, 02 Jan 2027 17:00:00 +0800
+
 tux-asr (1.4.2-1) unstable; urgency=medium
 
   * fix(deps): detect ydotoold daemon and repair uinput permissions
