@@ -1,3 +1,21 @@
+tux-asr (1.6.0-1) unstable; urgency=medium
+
+  * BREAKING: identifiers moved to the reverse-DNS fan.tux.* namespace
+    - GTK app ID / session bus name local.asrapp.Asr -> fan.tux.asr; desktop
+      file packaging/fan.tux.asr.desktop; autostart fan.tux.asr.desktop
+      (legacy local.asrapp.Asr.desktop is migrated automatically on startup)
+    - control object /fan/tux/asr/Control, interface fan.tux.asr.Control;
+      overlay-toggle.sh, smoke/test app IDs and runtime marker
+      ($XDG_RUNTIME_DIR/fan.tux.asr-overlay-request) updated
+    - tux-im protocol: service fan.tux.im, object /fan/tux/im, interface
+      fan.tux.im.v1 (old org.tuxdotfan.* retired; no dual probing)
+    - diagnosis dialog defaults/hints, i18n, README, protocol doc and the
+      Feishu protocol document updated; 13-tuxim-diag screenshots retaken
+    - user data/config/cache directories (~/.config/asr-app, etc.) unchanged
+    - version 1.6.0
+
+ -- tux.fan <664543912@qq.com>  Fri, 02 Jan 2027 18:00:00 +0800
+
 tux-asr (1.5.0-1) unstable; urgency=medium
 
   * feat(ui): tux-im diagnostics dialog when tux-im is not detected

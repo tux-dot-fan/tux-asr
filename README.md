@@ -194,13 +194,13 @@ The **AI correction** page merges the OpenAI-compatible endpoint settings, the s
 
 `inject.method` (config `services.json`, also selectable in the Shortcut / Overlay panel) controls how the final text reaches the focused field:
 
-- `auto` (default): if **tux-im** is running, active as the current IBus engine and has a focused input context, the text is committed directly through IBus (`org.tuxdotfan.TuxIm.v1` → `CommitText`), so the clipboard is not touched and no synthetic Ctrl+V is needed. In every other case it falls back to the legacy path (`wl-copy` + `ydotool` Ctrl+V, restoring the previous clipboard).
+- `auto` (default): if **tux-im** is running, active as the current IBus engine and has a focused input context, the text is committed directly through IBus (`fan.tux.im.v1` → `CommitText`), so the clipboard is not touched and no synthetic Ctrl+V is needed. In every other case it falls back to the legacy path (`wl-copy` + `ydotool` Ctrl+V, restoring the previous clipboard).
 - `ibus`: only try tux-im; on failure just copy to the clipboard and notify (no `ydotool`).
 - `clipboard`: legacy `wl-copy` + `ydotool` path only.
 
-tux-im project: [github.com/tux-dot-fan/tux-im](https://github.com/tux-dot-fan/tux-im). Full spec: [`docs/tux-im-protocol-v1.md`](docs/tux-im-protocol-v1.md). When tux-im is not detected, a **Diagnose** button (Shortcut / Overlay card and wizard step 1) opens a checklist dialog: session bus, `org.tuxdotfan.TuxIm` name owner, IBus daemon, current IBus engine, tux-im IBus component files, running `ibus-engine-tux-im` process, interface presence and `GetStatus` — each with pass / fail / warning and details, a plain-language conclusion (e.g. component installed but no D-Bus name, or engine running but protocol v1 not implemented), a hint with the manual `gdbus` command, and **Copy results** for bug reports. Protocol v1 (session D-Bus): bus name `org.tuxdotfan.TuxIm`, object `/org/tuxdotfan/TuxIm`, interface `org.tuxdotfan.TuxIm.v1` with `GetStatus() -> a{sv}` (`api_version`, `enabled`, `has_focus`, `engine`, `capabilities`) and `CommitText(s) -> b`. tux-asr watches the bus name via `Gio.bus_watch_name` (no process wake-up), then calls `GetStatus` (200 ms timeout) and `CommitText` (500 ms timeout). Either project works standalone: if tux-im is absent, old or returns false, tux-asr silently falls back; tux-im never depends on tux-asr. Logs record which path was taken (`injected via tux-im (IBus)` or the fallback reason).
+tux-im project: [github.com/tux-dot-fan/tux-im](https://github.com/tux-dot-fan/tux-im). Full spec: [`docs/tux-im-protocol-v1.md`](docs/tux-im-protocol-v1.md). When tux-im is not detected, a **Diagnose** button (Shortcut / Overlay card and wizard step 1) opens a checklist dialog: session bus, `fan.tux.im` name owner, IBus daemon, current IBus engine, tux-im IBus component files, running `ibus-engine-tux-im` process, interface presence and `GetStatus` — each with pass / fail / warning and details, a plain-language conclusion (e.g. component installed but no D-Bus name, or engine running but protocol v1 not implemented), a hint with the manual `gdbus` command, and **Copy results** for bug reports. Naming follows the reverse-DNS namespace of `tux.fan`: app IDs and session bus names are `fan.tux.asr` / `fan.tux.im`, with objects under `/fan/tux/...` (tux-asr's own control object is `/fan/tux/asr/Control` on interface `fan.tux.asr.Control`). Protocol v1 (session D-Bus): bus name `fan.tux.im`, object `/fan/tux/im`, interface `fan.tux.im.v1` with `GetStatus() -> a{sv}` (`api_version`, `enabled`, `has_focus`, `engine`, `capabilities`) and `CommitText(s) -> b`. tux-asr watches the bus name via `Gio.bus_watch_name` (no process wake-up), then calls `GetStatus` (200 ms timeout) and `CommitText` (500 ms timeout). Either project works standalone: if tux-im is absent, old or returns false, tux-asr silently falls back; tux-im never depends on tux-asr. Logs record which path was taken (`injected via tux-im (IBus)` or the fallback reason).
 - Closing the main window only hides it: the app stays in the background so the shortcut keeps working. **Quit** in the sidebar exits for real
-- **Start at login** toggle writes `~/.config/autostart/local.asrapp.Asr.desktop`, launching with `--hidden` (no window at login, shortcut ready immediately)
+- **Start at login** toggle writes `~/.config/autostart/fan.tux.asr.desktop`, launching with `--hidden` (no window at login, shortcut ready immediately)
 
 ### Logs
 - Model downloads, environment install/uninstall, model switches, build output, etc.
@@ -248,16 +248,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.5.0-1_all.deb
+sudo apt install ./tux-asr_1.6.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.5.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.6.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.5.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.6.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-1.5.0.tar.gz && cd tux-asr-1.5.0 && ./launch.sh
+tar -xzf tux-asr-1.6.0.tar.gz && cd tux-asr-1.6.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -272,7 +272,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~196 KB package is an advantage
 
-The `.deb` is **196 KB** (`tux-asr_1.5.0-1_all.deb`), the `.rpm` 201 KB, the Arch package 193 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **196 KB** (`tux-asr_1.6.0-1_all.deb`), the `.rpm` 201 KB, the Arch package 193 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -280,7 +280,7 @@ The `.deb` is **196 KB** (`tux-asr_1.5.0-1_all.deb`), the `.rpm` 201 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_1.5.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_1.6.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
@@ -321,7 +321,7 @@ so double-clicking it inside the repo also works.
 - `~/.config/asr-app/services.json`: service list, current service, per-service model, VAD params, shortcut
 - `~/.config/asr-app/ai.json`: AI summary endpoint and prompt (mode 600)
 - `~/.local/share/asr-app/history.jsonl`: transcript history (100 entries)
-- `~/.config/autostart/local.asrapp.Asr.desktop`: written by the autostart toggle
+- `~/.config/autostart/fan.tux.asr.desktop`: written by the autostart toggle
 - Debug: `gtk-launch asr` simulates the desktop entry; `ASR_AUTOTEST` injects a JS snippet
 
 ## Environment variables (optional)

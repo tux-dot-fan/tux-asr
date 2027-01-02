@@ -17,7 +17,7 @@ import GLib from 'gi://GLib';
 import WebKit from 'gi://WebKit?version=6.0';
 import System from 'system';
 
-const app = new Adw.Application({ application_id: 'local.asrapp.AsrSmoke' });
+const app = new Adw.Application({ application_id: 'fan.tux.asr.Smoke' });
 
 app.connect('activate', () => {
   // Same object graph as the real main window: ToolbarView + HeaderBar + WindowTitle + WebView

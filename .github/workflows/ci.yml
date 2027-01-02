@@ -97,9 +97,9 @@ jobs:
           test -f /usr/lib/tux-asr/asr.js
           test -f /usr/lib/tux-asr/ui/index.html
           test -f /usr/lib/tux-asr/template/app.py
-          test -f /usr/share/applications/local.asrapp.Asr.desktop
+          test -f /usr/share/applications/fan.tux.asr.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/asr.svg
-          grep -q '^Exec=/usr/bin/tux-asr' /usr/share/applications/local.asrapp.Asr.desktop
+          grep -q '^Exec=/usr/bin/tux-asr' /usr/share/applications/fan.tux.asr.desktop
           echo "--- smoke test (installed app) ---"
           xvfb-run -a gjs -m /usr/lib/tux-asr/asr.js --smoke
           echo "--- wrapper smoke (tux-asr --smoke, checks args pass through launch.sh) ---"

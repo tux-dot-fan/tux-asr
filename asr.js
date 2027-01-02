@@ -43,7 +43,10 @@ const MAX_PARTIAL_SECONDS = 45;
 const STATS_INTERVAL_MS = 2500;
 const DISABLE_INJECT = GLib.getenv('ASR_DISABLE_INJECT') === '1';
 const START_OVERLAY = GLib.getenv('ASR_START_OVERLAY') === '1' || ARGV.includes('--overlay');
-const OVERLAY_REQUEST_FILE = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'asr-overlay-request']);
+const APP_ID = 'fan.tux.asr';
+const CONTROL_OBJECT_PATH = '/fan/tux/asr/Control';
+const CONTROL_IFACE = 'fan.tux.asr.Control';
+const OVERLAY_REQUEST_FILE = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'fan.tux.asr-overlay-request']);
 // --hidden：开机自启 / 后台常驻，不显示主窗口，只保留快捷键（D-Bus）监听
 const HIDDEN = ARGV.includes('--hidden');
 const OVERLAY_TOGGLE_SH = GLib.build_filenamev([APP_DIR, 'overlay-toggle.sh']);
@@ -52,14 +55,15 @@ const SHORTCUT_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keyb
 const SHORTCUT_KEY_SCHEMA = `org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:${SHORTCUT_PATH}`;
 const DEFAULT_BINDING = '<Super><Alt>a';
 const AI_CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'ai.json']);
-const TUXIM_BUS_NAME = 'org.tuxdotfan.TuxIm';
-const TUXIM_OBJECT_PATH = '/org/tuxdotfan/TuxIm';
-const TUXIM_IFACE = 'org.tuxdotfan.TuxIm.v1';
+const TUXIM_BUS_NAME = 'fan.tux.im';
+const TUXIM_OBJECT_PATH = '/fan/tux/im';
+const TUXIM_IFACE = 'fan.tux.im.v1';
 const TUXIM_STATUS_TIMEOUT_MS = 200;
 const TUXIM_COMMIT_TIMEOUT_MS = 500;
 const INJECT_METHODS = ['auto', 'ibus', 'clipboard'];
 const AUTOSTART_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'autostart']);
-const AUTOSTART_FILE = GLib.build_filenamev([AUTOSTART_DIR, 'local.asrapp.Asr.desktop']);
+const AUTOSTART_FILE = GLib.build_filenamev([AUTOSTART_DIR, 'fan.tux.asr.desktop']);
+const LEGACY_AUTOSTART_FILE = GLib.build_filenamev([AUTOSTART_DIR, 'local.asrapp.Asr.desktop']);
 const HISTORY_FILE = GLib.build_filenamev([APP_DATA_DIR, 'history.jsonl']);
 const HISTORY_LIMIT = 100;
 const HISTORY_STATS_LIMIT = 30;
@@ -1260,6 +1264,24 @@ function autostartEnabled() {
   return GLib.file_test(AUTOSTART_FILE, GLib.FileTest.EXISTS);
 }
 
+/** 旧应用 ID 的 autostart 文件迁移到 fan.tux.asr.desktop（内容仍指向 launch.sh，无需改写）。 */
+function migrateLegacyAutostart() {
+  try {
+    if (GLib.file_test(AUTOSTART_FILE, GLib.FileTest.EXISTS)) {
+      if (GLib.file_test(LEGACY_AUTOSTART_FILE, GLib.FileTest.EXISTS)) GLib.unlink(LEGACY_AUTOSTART_FILE);
+      return;
+    }
+    if (!GLib.file_test(LEGACY_AUTOSTART_FILE, GLib.FileTest.EXISTS)) return;
+    const [ok, bytes] = GLib.file_get_contents(LEGACY_AUTOSTART_FILE);
+    if (!ok || !bytes) return;
+    GLib.file_set_contents(AUTOSTART_FILE, bytes);
+    GLib.unlink(LEGACY_AUTOSTART_FILE);
+    writeLog('migrated autostart file local.asrapp.Asr.desktop -> fan.tux.asr.desktop');
+  } catch (e) {
+    logErr(e);
+  }
+}
+
 function setAutostart(enabled) {
   try {
     if (enabled) {
@@ -1281,8 +1303,10 @@ function setAutostart(enabled) {
           '',
         ].join('\n');
       GLib.file_set_contents(AUTOSTART_FILE, content);
-    } else if (GLib.file_test(AUTOSTART_FILE, GLib.FileTest.EXISTS)) {
-      Gio.File.new_for_path(AUTOSTART_FILE).delete(null);
+    } else {
+      for (const f of [AUTOSTART_FILE, LEGACY_AUTOSTART_FILE]) {
+        if (GLib.file_test(f, GLib.FileTest.EXISTS)) Gio.File.new_for_path(f).delete(null);
+      }
     }
     writeLog(`autostart set to ${enabled}`);
     return true;
@@ -3906,7 +3930,7 @@ async function diagnoseTuxIm() {
     return String(r.deep_unpack()[0] || '');
   };
 
-  // 1) org.tuxdotfan.TuxIm name owner
+  // 1) fan.tux.im name owner
   let hasOwner = false;
   let owner = '';
   try {
@@ -4095,7 +4119,7 @@ async function toggleOverlay() {
 
 function setupControl() {
   const xml = `<node>
-    <interface name="local.asrapp.Asr.Control">
+    <interface name="${CONTROL_IFACE}">
       <method name="ToggleOverlay"/>
       <method name="ShowOverlay"/>
       <method name="HideOverlay"/>
@@ -4114,7 +4138,7 @@ function setupControl() {
   });
   try {
     const bus = Gio.bus_get_sync(Gio.BusType.SESSION, null);
-    control.export(bus, '/local/asrapp/Asr/Control');
+    control.export(bus, CONTROL_OBJECT_PATH);
     state.controlExport = control;
   } catch (e) {
     logErr(e);
@@ -4412,7 +4436,7 @@ function handleMessage(raw, view) {
 // --smoke：打包 / CI 用，构造与正式窗口相同的对象（Adw.ToolbarView + WebKit.WebView）后立即退出，
 // 用来验证目标发行版的 GTK4 / libadwaita / WebKitGTK 6.0 是否齐备（需要 DISPLAY，配合 xvfb-run）。
 if (ARGV.includes('--smoke')) {
-  const smokeApp = new Adw.Application({ application_id: 'local.asrapp.AsrSmoke' });
+  const smokeApp = new Adw.Application({ application_id: `${APP_ID}.Smoke` });
   smokeApp.connect('activate', () => {
     const win = new Adw.ApplicationWindow({ application: smokeApp, title: 'smoke' });
     const toolbar = new Adw.ToolbarView();
@@ -4437,7 +4461,7 @@ if (ARGV.includes('--smoke')) {
   System.exit(0);
 }
 
-const app = new Adw.Application({ application_id: 'local.asrapp.Asr' });
+const app = new Adw.Application({ application_id: APP_ID });
 
 function consumeOverlayRequest() {
   try {
@@ -4464,6 +4488,7 @@ app.connect('activate', () => {
     migrateLegacyModels(state.config);
   }
   if (!state.ai) state.ai = loadAiConfig();
+  migrateLegacyAutostart();
   initTuxImWatch();
   if (state.pluginInited && !state.pluginHooksLoaded) {
     state.pluginHooksLoaded = true;

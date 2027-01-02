@@ -907,7 +907,7 @@ function tuximDiagCheckText(c) {
       };
     case 'name_owner':
       return {
-        title: t('D-Bus 服务名 {name}', { name: p.name || 'org.tuxdotfan.TuxIm' }),
+        title: t('D-Bus 服务名 {name}', { name: p.name || 'fan.tux.im' }),
         detail: c.status === 'ok'
           ? t('已注册，拥有者 {owner}', { owner: p.owner || '—' })
           : p.error
@@ -950,11 +950,11 @@ function tuximDiagCheckText(c) {
       };
     case 'interface':
       return {
-        title: t('D-Bus 接口 {iface}', { iface: p.iface || 'org.tuxdotfan.TuxIm.v1' }),
+        title: t('D-Bus 接口 {iface}', { iface: p.iface || 'fan.tux.im.v1' }),
         detail: p.skipped
           ? t('跳过：服务名未注册，没有可调用的对象')
           : c.status === 'ok'
-            ? t('对象 /org/tuxdotfan/TuxIm 上存在该接口')
+            ? t('对象 /fan/tux/im 上存在该接口')
             : p.missing
               ? t('对象在线，但没有找到该接口（tux-im 版本可能较旧）')
               : t('检查失败：{error}', { error: p.error || '—' }),

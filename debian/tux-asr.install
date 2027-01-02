@@ -7,5 +7,5 @@ plugins/*.json usr/lib/tux-asr/plugins/
 template/app.py usr/lib/tux-asr/template/
 template/Dockerfile usr/lib/tux-asr/template/
 asr.svg usr/share/icons/hicolor/scalable/apps/
-packaging/local.asrapp.Asr.desktop usr/share/applications/
+packaging/fan.tux.asr.desktop usr/share/applications/
 packaging/bin/tux-asr usr/bin/

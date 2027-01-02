@@ -2120,7 +2120,7 @@ async function toggleOverlay() {
 
 function setupControl() {
   const xml = `<node>
-    <interface name="local.asrapp.AsrTest.Control">
+    <interface name="fan.tux.asr.Test.Control">
       <method name="ToggleOverlay"/>
       <method name="ShowOverlay"/>
       <method name="HideOverlay"/>
@@ -2293,7 +2293,7 @@ function handleMessage(raw, view) {
 
 /* ------------------------------ 应用入口 ------------------------------ */
 
-const app = new Adw.Application({ application_id: 'local.asrapp.AsrTest' });
+const app = new Adw.Application({ application_id: 'fan.tux.asr.Test' });
 
 app.connect('activate', () => {
   writeLog(`activate (existing=${Boolean(state.window)})`);

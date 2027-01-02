@@ -1,5 +1,5 @@
 Name:           tux-asr
-Version:        1.5.0
+Version:        1.6.0
 Release:        1%{?dist}
 Summary:        Offline voice input method for Linux desktops (GJS + GTK4 + WebKitGTK)
 License:        GPL-3.0-or-later
@@ -57,7 +57,7 @@ install -d %{buildroot}%{_libexecdir}/tux-asr/plugins
 install -m 644 plugins/*.json %{buildroot}%{_libexecdir}/tux-asr/plugins/
 install -m 644 template/app.py template/Dockerfile %{buildroot}%{_libexecdir}/tux-asr/template/
 install -m 755 packaging/bin/tux-asr %{buildroot}%{_bindir}/tux-asr
-install -m 644 packaging/local.asrapp.Asr.desktop %{buildroot}%{_datadir}/applications/
+install -m 644 packaging/fan.tux.asr.desktop %{buildroot}%{_datadir}/applications/
 install -m 644 asr.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/
 
 %post
@@ -73,7 +73,7 @@ fi
 %files
 %{_bindir}/tux-asr
 %{_libexecdir}/tux-asr
-%{_datadir}/applications/local.asrapp.Asr.desktop
+%{_datadir}/applications/fan.tux.asr.desktop
 %{_datadir}/icons/hicolor/scalable/apps/asr.svg
 %license LICENSE
 %doc README.md README.zh-CN.md

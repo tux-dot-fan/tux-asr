@@ -6,13 +6,13 @@ SELF="$(readlink -f "$0")"
 SELF_DIR="$(dirname "$SELF")"
 
 if gdbus call --session \
-    --dest local.asrapp.Asr \
-    --object-path /local/asrapp/Asr/Control \
-    --method local.asrapp.Asr.Control.ToggleOverlay >/dev/null 2>&1; then
+    --dest fan.tux.asr \
+    --object-path /fan/tux/asr/Control \
+    --method fan.tux.asr.Control.ToggleOverlay >/dev/null 2>&1; then
   exit 0
 fi
 # 应用可能已经在运行、只是 D-Bus 控制接口不可用：第二实例会把 activate 转发给主实例，
 # 用这个标记文件告诉主实例这次 activate 是要显示浮窗，而不是打开主窗口
 RUN_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
-: > "$RUN_DIR/asr-overlay-request" 2>/dev/null || true
+: > "$RUN_DIR/fan.tux.asr-overlay-request" 2>/dev/null || true
 ASR_START_OVERLAY=1 setsid "$SELF_DIR/launch.sh" >/dev/null 2>&1 < /dev/null &

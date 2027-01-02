@@ -10,4 +10,4 @@ Icon=asr
 Terminal=false
 Categories=AudioVideo;Audio;
 StartupNotify=true
-StartupWMClass=local.asrapp.Asr
+StartupWMClass=fan.tux.asr

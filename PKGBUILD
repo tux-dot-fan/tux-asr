@@ -1,6 +1,6 @@
 # Maintainer: tux.fan <664543912@qq.com>
 pkgname=tux-asr
-pkgver=1.5.0
+pkgver=1.6.0
 pkgrel=1
 pkgdesc="Offline voice input method (GJS + GTK4 + WebKitGTK): shortcut overlay injects text at the cursor"
 arch=('any')
@@ -29,7 +29,7 @@ package() {
   install -m 644 template/app.py template/Dockerfile "$pkgdir/usr/lib/tux-asr/template/"
 
   install -m 755 packaging/bin/tux-asr "$pkgdir/usr/bin/tux-asr"
-  install -m 644 packaging/local.asrapp.Asr.desktop "$pkgdir/usr/share/applications/"
+  install -m 644 packaging/fan.tux.asr.desktop "$pkgdir/usr/share/applications/"
   install -m 644 asr.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
 
   install -Dm 644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
