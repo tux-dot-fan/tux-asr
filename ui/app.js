@@ -39,6 +39,10 @@ const els = {
   depYdotoolNote: $('dep-ydotool-note'),
   btnOpenLibrary: $('btn-open-library'),
   libraryModal: $('library-modal'),
+  wizardDot: $('wizard-dot'),
+  wizardStepper: $('wizard-stepper'),
+  wizardBody: $('wizard-body'),
+  btnWizardRefresh: $('btn-wizard-refresh'),
   downloadsList: $('downloads-list'),
   downloadsEmpty: $('downloads-empty'),
   btnDownloadsLibrary: $('btn-downloads-library'),
@@ -145,6 +149,10 @@ const ui = {
   libraryTab: 'asr-model',
   librarySig: '',
   downloadsSig: '',
+  wizardStep: 0,
+  wizardTouched: false,
+  wizardInit: false,
+  wizardSig: '',
   aiTab: 'cloud',
   aiModelsSig: '',
   aiPageSig: '',
@@ -391,6 +399,477 @@ function renderModels() {
     item.appendChild(head);
     els.modelList.appendChild(item);
   }
+}
+
+/* ---------- 安装向导 ---------- */
+
+const WIZARD_STEPS = [
+  { n: 1, label: '基础依赖' },
+  { n: 2, label: '语音识别' },
+  { n: 3, label: 'AI 校正（可选）' },
+  { n: 4, label: '快捷键与注入' },
+  { n: 5, label: '完成' },
+];
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function wizRow(opts) {
+  const row = el('div', 'wizard-row');
+  const main = el('div', 'wizard-row-main');
+  const title = el('div', 'wizard-row-title');
+  title.appendChild(document.createTextNode(opts.title || ''));
+  for (const b of opts.badges || []) {
+    title.appendChild(el('span', 'badge ' + (b.cls || ''), b.text));
+  }
+  main.appendChild(title);
+  if (opts.meta) main.appendChild(el('div', 'wizard-row-meta', opts.meta));
+  row.appendChild(main);
+  if (opts.actions && opts.actions.length) {
+    const acts = el('div', 'wizard-row-actions');
+    for (const a of opts.actions) {
+      const btn = el('button', 'btn ' + (a.cls || 'ghost'), a.text);
+      btn.type = 'button';
+      if (a.disabled) btn.disabled = true;
+      btn.addEventListener('click', a.onClick);
+      acts.appendChild(btn);
+    }
+    row.appendChild(acts);
+  }
+  return row;
+}
+
+function wizardStatus() {
+  const st = ui.lastStats || {};
+  const deps = st.deps || {};
+  const docker = deps.docker || { ok: false, reason: 'missing', canAuto: false, cmd: '' };
+  const audio = deps.audio || { ok: false };
+  const activeSvc = (ui.services || []).find((s) => s.active) || null;
+  const svc = st.service || null;
+  const serviceRunning = Boolean(svc && activeSvc && svc.id === activeSvc.id && svc.running && svc.healthy);
+  const model = (ui.models || []).find((m) => m.selected) || null;
+  const ai = ui.ai || {};
+  const activeAi = ai.active || null;
+  const correctOn = Boolean(st.correct && st.correct.enabled);
+  const llm = ui.llm || null;
+  const cloudReady = Boolean(activeAi && activeAi.kind === 'cloud' && activeAi.has_key);
+  const localReady = Boolean(activeAi && activeAi.kind === 'local' && llm && llm.running && llm.healthy);
+  const aiReady = Boolean(activeAi && (activeAi.kind === 'cloud' ? activeAi.has_key : localReady));
+  const shortcutInstalled = Boolean(st.shortcut && st.shortcut.installed);
+  const inject = st.inject || { method: 'auto', tuximPresent: false };
+  const dlCount = Object.keys(ui.progress || {}).filter((k) => ui.progress[k] && !ui.progress[k].done).length;
+  const ydotool = deps.ydotool || { ok: false, canAuto: false, cmd: '' };
+  const completed = Boolean(st.wizard && st.wizard.completed);
+  return {
+    st, deps, docker, audio, activeSvc, svc, serviceRunning, model, ai, activeAi, correctOn, llm,
+    cloudReady, localReady, aiReady, shortcutInstalled, inject, dlCount, ydotool, completed,
+    tuximPresent: Boolean(inject.tuximPresent), ydotoolOk: Boolean(ydotool.ok),
+  };
+}
+
+function wizardSuggestedStep(w) {
+  if (!w.docker.ok || !w.audio.ok) return 1;
+  if (!w.serviceRunning) return 2;
+  if (!(w.aiReady && w.correctOn)) return 3;
+  if (!w.shortcutInstalled) return 4;
+  return 5;
+}
+
+function goWizardStep(n) {
+  ui.wizardStep = n;
+  ui.wizardTouched = true;
+  ui.wizardSig = '';
+  renderWizard(true);
+}
+
+function wizardStepper(doneMap, current) {
+  const box = el('div', 'wizard-stepper');
+  for (const s of WIZARD_STEPS) {
+    const b = el('button', 'wizard-step' + (s.n === current ? ' current' : '') + (doneMap[s.n] ? ' done' : ''));
+    b.type = 'button';
+    b.appendChild(el('span', 'wizard-num', doneMap[s.n] && s.n < 5 ? '✓' : String(s.n)));
+    b.appendChild(el('span', '', t(s.label)));
+    b.addEventListener('click', () => goWizardStep(s.n));
+    box.appendChild(b);
+  }
+  return box;
+}
+
+function wizardNav(step, opts = {}) {
+  const foot = el('div', 'wizard-foot');
+  const left = el('div', 'btn-row');
+  const right = el('div', 'btn-row');
+  if (step > 1) {
+    const back = el('button', 'btn ghost', '← ' + t('上一步'));
+    back.type = 'button';
+    back.addEventListener('click', () => goWizardStep(step - 1));
+    left.appendChild(back);
+  } else if (opts.leftNote) {
+    left.appendChild(el('span', 'hint', opts.leftNote));
+  }
+  if (opts.skipLabel) {
+    const skip = el('button', 'btn ghost', opts.skipLabel);
+    skip.type = 'button';
+    skip.addEventListener('click', () => goWizardStep(step + 1));
+    right.appendChild(skip);
+  }
+  if (opts.nextLabel) {
+    const next = el('button', 'btn primary', opts.nextLabel);
+    next.type = 'button';
+    next.addEventListener('click', opts.onNext || (() => goWizardStep(step + 1)));
+    right.appendChild(next);
+  }
+  for (const extra of opts.extras || []) {
+    const b = el('button', 'btn ' + (extra.cls || 'ghost'), extra.text);
+    b.type = 'button';
+    if (extra.disabled) b.disabled = true;
+    b.addEventListener('click', extra.onClick);
+    right.appendChild(b);
+  }
+  foot.appendChild(left);
+  foot.appendChild(right);
+  return foot;
+}
+
+function wizardStepDeps(w) {
+  const card = el('div', 'card');
+  const head = el('div', 'card-head');
+  head.appendChild(el('h3', '', t('环境检查')));
+  head.appendChild(el('span', 'hint', t('缺失的项可以在这里直接修复；完整详情在「ASR 引擎」页顶部')));
+  card.appendChild(head);
+  const body = el('div', 'wizard-body');
+
+  const info = DEP_INFO[w.docker.reason] || DEP_INFO.missing;
+  const dActions = [];
+  if (!w.docker.ok) {
+    if (w.docker.canAuto) {
+      dActions.push({
+        text: t(info.btn), cls: 'primary', disabled: Boolean(w.deps.busy),
+        onClick: () => native('deps:fix'),
+      });
+    }
+    if (w.docker.cmd) dActions.push({ text: t('复制命令'), onClick: () => native('copy', { text: w.docker.cmd }) });
+  }
+  body.appendChild(wizRow({
+    title: t('Docker'),
+    badges: [{ text: w.docker.ok ? t('可用') : t(info.pill), cls: w.docker.ok ? 'running' : 'missing' }],
+    meta: w.docker.ok
+      ? t('Docker 运行正常，可以构建并启动 ASR 容器，也可以运行本地 LLM。')
+      : `${t(info.title)}：${t(info.text)}`,
+    actions: dActions,
+  }));
+
+  body.appendChild(wizRow({
+    title: t('音频录制（pw-record）'),
+    badges: [{ text: w.audio.ok ? t('可用') : t('未检测到'), cls: w.audio.ok ? 'running' : 'missing' }],
+    meta: w.audio.ok
+      ? t('可以采集麦克风声音。')
+      : t('需要安装 PipeWire 的 pw-record（pipewire-bin / pipewire-utils），装好后点右上角「重新检测」。'),
+  }));
+
+  body.appendChild(wizRow({
+    title: t('tux-im（可选）'),
+    badges: [{ text: w.tuximPresent ? t('已连接') : t('未检测到'), cls: w.tuximPresent ? 'running' : 'missing' }],
+    meta: w.tuximPresent
+      ? t('已检测到 tux-im 的 IBus 服务：激活 tux-im 且有焦点输入框时，识别结果会直接通过 IBus 提交。')
+      : t('推荐安装：tux-im 是 IBus 输入法引擎，识别结果会直接提交到输入框，不覆盖剪贴板、不依赖 ydotool。'),
+    actions: [{ text: t('获取 tux-im（GitHub）'), onClick: () => native('open-url', { url: 'https://github.com/tux-dot-fan/tux-im' }) }],
+  }));
+
+  const ydActions = [];
+  if (!w.ydotoolOk) {
+    if (w.ydotool.canAuto) {
+      ydActions.push({ text: t('安装 ydotool'), disabled: Boolean(w.deps.busy), onClick: () => native('deps:fix-ydotool') });
+    }
+    if (w.ydotool.cmd) ydActions.push({ text: t('复制命令'), onClick: () => native('copy', { text: w.ydotool.cmd }) });
+  }
+  body.appendChild(wizRow({
+    title: t('ydotool（可选）'),
+    badges: [{ text: w.ydotoolOk ? t('已安装') : t('未安装'), cls: w.ydotoolOk ? 'running' : 'missing' }],
+    meta: w.ydotoolOk
+      ? t('没有 tux-im 时，用它发送 Ctrl+V 把文本注入输入框。')
+      : t('没有 tux-im 时的回退注入方式；如果已启用 tux-im，可以不装。'),
+    actions: ydActions,
+  }));
+  card.appendChild(body);
+  card.appendChild(wizardNav(1, { leftNote: t('任何一项都可以稍后再补；点上方步骤可随时返回'), nextLabel: t('下一步 →') }));
+  return card;
+}
+
+function wizardStepAsr(w) {
+  const card = el('div', 'card');
+  const head = el('div', 'card-head');
+  head.appendChild(el('h3', '', t('语音识别')));
+  head.appendChild(el('span', 'hint', t('选模型、下载和启动都在现有页面完成，这里只检查状态并跳转')));
+  card.appendChild(head);
+  const body = el('div', 'wizard-body');
+
+  if (!w.docker.ok) {
+    const info = DEP_INFO[w.docker.reason] || DEP_INFO.missing;
+    body.appendChild(wizRow({
+      title: t('Docker'),
+      badges: [{ text: t('未就绪'), cls: 'missing' }],
+      meta: t('语音识别需要 Docker 容器。请先完成第 1 步的基础依赖。'),
+      actions: [{ text: t('去第 1 步'), cls: 'primary', onClick: () => goWizardStep(1) }],
+    }));
+  }
+
+  const modelName = w.model ? ((i18nLang() === 'en' && w.model.nameEn) ? w.model.nameEn : w.model.name) : '';
+  body.appendChild(wizRow({
+    title: w.model ? `${t('识别模型')}：${modelName}` : t('识别模型'),
+    badges: [{
+      text: w.model && w.model.installed ? t('已安装') : t('未下载'),
+      cls: w.model && w.model.installed ? 'running' : 'missing',
+    }],
+    meta: w.model && w.model.installed
+      ? `${w.model.type} · ${w.model.quantization || 'int8'} · ${fmtBytes(w.model.totalBytes)}`
+      : t('推荐 SenseVoiceSmall（默认，自带标点与 ITN）；想更快可换 Paraformer-zh；人名/术语多可换 Zipformer-zh（支持热词）。点「打开模型库」选择并下载。'),
+    actions: [{ text: t('打开模型库'), cls: 'primary', onClick: () => openLibrary('asr-model') }],
+  }));
+
+  const svcInstalled = Boolean(w.activeSvc && w.activeSvc.installed);
+  body.appendChild(wizRow({
+    title: t('ASR 服务'),
+    badges: [{
+      text: w.serviceRunning ? t('运行中') : svcInstalled ? t('已停止') : t('未安装'),
+      cls: w.serviceRunning ? 'running' : svcInstalled ? 'stopped' : 'missing',
+    }],
+    meta: w.serviceRunning && w.svc
+      ? t('服务地址 {url} · 模型 {model}', { url: w.svc.url, model: w.svc.modelName || w.svc.model || '—' })
+      : t('在「ASR 引擎」页点「安装环境」（自动下载模型、构建镜像并启动），或点「启动」。'),
+    actions: [{ text: t('去 ASR 引擎'), cls: w.serviceRunning ? 'ghost' : 'primary', onClick: () => showPanel('services') }],
+  }));
+
+  if (w.dlCount) {
+    body.appendChild(wizRow({
+      title: t('下载任务'),
+      badges: [{ text: t('{n} 个进行中', { n: w.dlCount }), cls: 'selected' }],
+      meta: t('可以在下载管理页暂停 / 继续 / 取消。'),
+      actions: [{ text: t('查看下载管理'), onClick: () => showPanel('downloads') }],
+    }));
+  }
+
+  card.appendChild(body);
+  card.appendChild(wizardNav(2, { skipLabel: t('稍后再说'), nextLabel: t('下一步 →') }));
+  return card;
+}
+
+function wizardStepAi(w) {
+  const card = el('div', 'card');
+  const head = el('div', 'card-head');
+  head.appendChild(el('h3', '', t('AI 校正（可选）')));
+  head.appendChild(el('span', 'hint', t('云端和本地模型都在「AI 校正」页管理，这里只检查状态并跳转')));
+  card.appendChild(head);
+  const body = el('div', 'wizard-body');
+
+  const activeAi = w.activeAi;
+  const kindText = activeAi ? (activeAi.kind === 'local' ? t('本地') : t('云端')) : '';
+  let aiMeta = '';
+  if (!activeAi) {
+    aiMeta = t('还没有选择校对模型。点「去 AI 校正设置」或「管理云端 / 本地模型」配置。');
+  } else if (activeAi.kind === 'cloud') {
+    aiMeta = `${activeAi.model} · ${activeAi.base_url}${activeAi.has_key ? ' · ' + t('API Key 已保存') : ' · ' + t('未设置 API Key')}`;
+  } else {
+    const localState = w.llm ? (w.llm.running && w.llm.healthy ? t('容器运行中') : t('容器未启动')) : '';
+    aiMeta = `${activeAi.model} · ${(w.llm && w.llm.url) || activeAi.base_url || ''} · ${localState}`;
+  }
+  body.appendChild(wizRow({
+    title: activeAi ? `${t('当前校对模型')}：${activeAi.name || activeAi.model}` : t('当前校对模型'),
+    badges: activeAi ? [
+      { text: kindText, cls: activeAi.kind === 'cloud' ? 'plugin' : '' },
+      { text: w.correctOn ? t('自动纠错已开启') : t('自动纠错未开启'), cls: w.correctOn ? 'running' : 'stopped' },
+    ] : [{ text: t('未配置'), cls: 'missing' }],
+    meta: aiMeta,
+    actions: [
+      { text: t('去 AI 校正设置'), cls: 'primary', onClick: () => showPanel('ai') },
+    ],
+  }));
+
+  body.appendChild(wizRow({
+    title: t('模型来源'),
+    meta: t('启用后，每次最终转写都会发给当前校对模型做最小修正，「AI 总结」也用它。云端不需要下载镜像；本地需要 Docker + 下载 GGUF 并在「本地模型」标签页启动运行环境。'),
+    actions: [
+      { text: t('管理云端模型'), onClick: () => { showPanel('ai'); openAiModels('cloud'); } },
+      { text: t('管理本地模型'), onClick: () => { showPanel('ai'); openAiModels('local'); } },
+    ],
+  }));
+
+  if (w.dlCount) {
+    body.appendChild(wizRow({
+      title: t('下载任务'),
+      badges: [{ text: t('{n} 个进行中', { n: w.dlCount }), cls: 'selected' }],
+      meta: t('可以在下载管理页暂停 / 继续 / 取消。'),
+      actions: [{ text: t('查看下载管理'), onClick: () => showPanel('downloads') }],
+    }));
+  }
+
+  card.appendChild(body);
+  card.appendChild(wizardNav(3, { skipLabel: t('暂不启用'), nextLabel: t('下一步 →') }));
+  return card;
+}
+
+function wizardStepShortcut(w) {
+  const card = el('div', 'card');
+  const head = el('div', 'card-head');
+  head.appendChild(el('h3', '', t('快捷键与文本注入')));
+  head.appendChild(el('span', 'hint', t('快捷键绑定和注入选项都在「快捷键 / Overlay」页设置')));
+  card.appendChild(head);
+  const body = el('div', 'wizard-body');
+
+  const binding = (w.st.shortcut && w.st.shortcut.binding) || w.st.shortcutBinding || '<Super><Alt>a';
+  body.appendChild(wizRow({
+    title: t('全局快捷键'),
+    badges: [{ text: w.shortcutInstalled ? t('已注册') : t('未注册'), cls: w.shortcutInstalled ? 'running' : 'missing' }],
+    meta: w.shortcutInstalled
+      ? t('已注册：{binding}；按它弹出录音浮窗，再按一次关闭并注入文本。', { binding })
+      : t('当前绑定 {binding} 还没有注册；在「快捷键 / Overlay」页点「注册快捷键」即可。', { binding }),
+    actions: [{ text: t('打开快捷键设置'), cls: w.shortcutInstalled ? 'ghost' : 'primary', onClick: () => showPanel('shortcut') }],
+  }));
+
+  const method = w.inject.method || 'auto';
+  const methodText = method === 'ibus' ? t('仅 tux-im (IBus)') : method === 'clipboard' ? t('剪贴板 + ydotool') : t('自动（优先 tux-im）');
+  body.appendChild(wizRow({
+    title: t('文本注入方式'),
+    badges: [
+      { text: methodText, cls: 'selected' },
+      { text: w.tuximPresent ? t('tux-im 已连接') : t('tux-im 未检测到'), cls: w.tuximPresent ? 'running' : 'stopped' },
+    ],
+    meta: w.tuximPresent ? t('tux-im 激活且有焦点输入框时会直接通过 IBus 提交，不覆盖剪贴板。') : t('未检测到 tux-im 时自动回退到剪贴板 + ydotool。'),
+    actions: [{ text: t('打开快捷键设置'), onClick: () => showPanel('shortcut') }],
+  }));
+
+  body.appendChild(wizRow({
+    title: t('开机自启动'),
+    badges: [{ text: (w.st.autostart && w.st.autostart.enabled) ? t('已开启') : t('未开启'), cls: (w.st.autostart && w.st.autostart.enabled) ? 'running' : 'stopped' }],
+    meta: t('开机后台常驻，快捷键随时可用。'),
+    actions: [{ text: t('打开快捷键设置'), onClick: () => showPanel('shortcut') }],
+  }));
+
+  card.appendChild(body);
+  card.appendChild(wizardNav(4, { skipLabel: t('稍后再说'), nextLabel: t('下一步 →') }));
+  return card;
+}
+
+function wizardStepDone(w) {
+  const card = el('div', 'card');
+  const head = el('div', 'card-head');
+  head.appendChild(el('h3', '', t('配置汇总')));
+  head.appendChild(el('span', 'hint', t('随时可以从侧栏回到安装向导调整；每一步都能重来')));
+  card.appendChild(head);
+  const body = el('div', 'wizard-body');
+
+  const depsOk = w.docker.ok && w.audio.ok;
+  body.appendChild(wizRow({
+    title: t('基础依赖'),
+    badges: [{ text: depsOk ? t('就绪') : t('未完成'), cls: depsOk ? 'running' : 'missing' }],
+    meta: [
+      w.docker.ok ? t('Docker 可用') : t('Docker 未就绪'),
+      w.audio.ok ? t('pw-record 可用') : t('pw-record 未检测到'),
+      w.ydotoolOk ? t('ydotool 已安装') : t('ydotool 未安装'),
+      w.tuximPresent ? t('tux-im 已连接') : t('tux-im 未检测到'),
+    ].join(' · '),
+  }));
+
+  const modelName = w.model ? ((i18nLang() === 'en' && w.model.nameEn) ? w.model.nameEn : w.model.name) : '';
+  body.appendChild(wizRow({
+    title: t('语音识别'),
+    badges: [{ text: w.serviceRunning ? t('运行中') : t('未完成'), cls: w.serviceRunning ? 'running' : 'missing' }],
+    meta: w.serviceRunning && w.svc
+      ? `${modelName || (w.svc.modelName || '')} · ${w.svc.url}`
+      : t('还没有运行中的 ASR 服务；可以回到第 2 步。'),
+  }));
+
+  body.appendChild(wizRow({
+    title: t('AI 校正'),
+    badges: [
+      { text: w.aiReady ? t('已配置') : t('未配置'), cls: w.aiReady ? 'running' : 'missing' },
+      { text: w.correctOn ? t('自动纠错已开启') : t('自动纠错未开启'), cls: w.correctOn ? 'selected' : 'stopped' },
+    ],
+    meta: w.activeAi ? `${w.activeAi.name || w.activeAi.model}（${w.activeAi.kind === 'local' ? t('本地') : t('云端')}）` : t('未选择校对模型'),
+  }));
+
+  body.appendChild(wizRow({
+    title: t('快捷键与注入'),
+    badges: [{ text: w.shortcutInstalled ? t('已注册') : t('未注册'), cls: w.shortcutInstalled ? 'running' : 'missing' }],
+    meta: `${t('注入方式')}：${w.inject.method === 'ibus' ? t('仅 tux-im (IBus)') : w.inject.method === 'clipboard' ? t('剪贴板 + ydotool') : t('自动（优先 tux-im）')}`,
+  }));
+
+  const actions = el('div', 'btn-row');
+  const tryBtn = el('button', 'btn primary', t('试一下录音'));
+  tryBtn.type = 'button';
+  tryBtn.addEventListener('click', () => showPanel('input'));
+  actions.appendChild(tryBtn);
+  const homeBtn = el('button', 'btn ghost', t('进入主界面'));
+  homeBtn.type = 'button';
+  homeBtn.addEventListener('click', () => showPanel('services'));
+  actions.appendChild(homeBtn);
+  body.appendChild(actions);
+
+  card.appendChild(body);
+  const foot = el('div', 'wizard-foot');
+  const left = el('div', 'btn-row');
+  const back = el('button', 'btn ghost', '← ' + t('上一步'));
+  back.type = 'button';
+  back.addEventListener('click', () => goWizardStep(4));
+  left.appendChild(back);
+  foot.appendChild(left);
+  const right = el('div', 'btn-row');
+  if (w.completed) {
+    right.appendChild(el('span', 'badge running', t('向导已完成')));
+  } else {
+    const fin = el('button', 'btn primary', t('完成向导'));
+    fin.type = 'button';
+    fin.addEventListener('click', () => native('wizard:finish'));
+    right.appendChild(fin);
+  }
+  foot.appendChild(right);
+  card.appendChild(foot);
+  return card;
+}
+
+function renderWizard(force) {
+  if (!els.wizardStepper || !els.wizardBody) return;
+  const w = wizardStatus();
+  if (els.wizardDot) els.wizardDot.hidden = w.completed;
+  if (!ui.wizardStep) ui.wizardStep = wizardSuggestedStep(w);
+  const step = Math.min(5, Math.max(1, ui.wizardStep));
+  const doneMap = {
+    1: w.docker.ok && w.audio.ok,
+    2: w.serviceRunning,
+    3: w.aiReady && w.correctOn,
+    4: w.shortcutInstalled,
+    5: w.completed,
+  };
+  const sig = JSON.stringify([
+    i18nLang(), step, w.completed, ui.busy.size,
+    w.docker.ok, w.docker.reason, w.docker.canAuto, Boolean(w.deps.busy),
+    w.audio.ok, w.tuximPresent, w.ydotoolOk, w.ydotool.canAuto,
+    w.model ? [w.model.id, w.model.installed, w.model.name] : null,
+    w.serviceRunning, w.activeSvc ? [w.activeSvc.id, w.activeSvc.installed] : null,
+    w.svc ? [w.svc.url, w.svc.modelName] : null,
+    w.activeAi || null, w.correctOn,
+    w.llm ? [w.llm.running, w.llm.healthy, w.llm.url] : null,
+    w.shortcutInstalled, w.inject.method, w.st.shortcut ? w.st.shortcut.binding : null,
+    w.st.autostart ? w.st.autostart.enabled : null, w.dlCount,
+  ]);
+  if (!force && sig === ui.wizardSig) return;
+  ui.wizardSig = sig;
+  const newStepper = wizardStepper(doneMap, step);
+  newStepper.id = 'wizard-stepper';
+  els.wizardStepper.replaceWith(newStepper);
+  els.wizardStepper = newStepper;
+  els.wizardBody.textContent = '';
+  let card;
+  if (step === 1) card = wizardStepDeps(w);
+  else if (step === 2) card = wizardStepAsr(w);
+  else if (step === 3) card = wizardStepAi(w);
+  else if (step === 4) card = wizardStepShortcut(w);
+  else card = wizardStepDone(w);
+  els.wizardBody.appendChild(card);
 }
 
 /* ---------- 下载管理 ---------- */
@@ -1364,6 +1843,10 @@ function onStats(msg) {
   const ai = msg.ai || {};
   ui.ai = ai;
   if (els.aiPrompt && document.activeElement !== els.aiPrompt && ai.prompt !== undefined) els.aiPrompt.value = ai.prompt;
+  if (!ui.wizardInit) {
+    ui.wizardInit = true;
+    if (!(msg.wizard && msg.wizard.completed) && ui.panel === 'services') showPanel('wizard');
+  }
 
   if (msg.inject && document.activeElement !== els.injectRestore) {
     els.injectRestore.checked = msg.inject.restoreClipboard !== false;
@@ -1441,6 +1924,7 @@ function onStats(msg) {
   renderModels();
   renderAiPage();
   renderDownloads();
+  renderWizard();
   renderHistory();
 
   const selectedModel = ui.models.find((m) => m.selected) || null;
@@ -1621,6 +2105,7 @@ window.__asrNative = (msg) => {
       ui.aiModelsSig = '';
       ui.aiPageSig = '';
       ui.downloadsSig = '';
+      ui.wizardSig = '';
       applyServiceUI();
       renderServices();
       renderModels();
@@ -1634,8 +2119,10 @@ window.__asrNative = (msg) => {
       ui.librarySig = '';
       ui.aiModelsSig = '';
       ui.downloadsSig = '';
+      ui.wizardSig = '';
       renderModels();
       renderDownloads();
+      renderWizard();
       if (els.libraryModal && !els.libraryModal.hidden) renderLibrary(false);
       if (els.aiModelsModal && !els.aiModelsModal.hidden) renderAiModels(false);
       break;
@@ -1667,6 +2154,8 @@ els.nav.addEventListener('click', (e) => {
 });
 
 els.btnRefresh.addEventListener('click', () => native('refresh'));
+
+els.btnWizardRefresh.addEventListener('click', () => native('refresh'));
 
 els.serviceSelect.addEventListener('change', () => {
   if (els.serviceSelect.value) native('select-service', { id: els.serviceSelect.value });
@@ -1974,6 +2463,7 @@ document.addEventListener('asr-lang-change', () => {
   ui.aiModelsSig = '';
   ui.aiPageSig = '';
   ui.downloadsSig = '';
+  ui.wizardSig = '';
   if (ui.lastStats) {
     // 用上一次 stats 立即重绘（不等后端回包），onStats 内部会重绘服务/模型/LLM 与按钮状态
     onStats(ui.lastStats);

@@ -26,6 +26,11 @@
       </div>
 
       <nav class="nav" id="nav">
+        <button class="nav-item" data-panel="wizard" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span>安装向导</span>
+          <span class="nav-dot" id="wizard-dot" hidden></span>
+        </button>
         <button class="nav-item active" data-panel="services" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"></rect><rect x="3" y="14" width="18" height="6" rx="2"></rect><circle cx="7" cy="7" r="0.5" fill="currentColor"></circle><circle cx="7" cy="17" r="0.5" fill="currentColor"></circle></svg>
           <span>ASR 引擎</span>
@@ -69,6 +74,19 @@
     </aside>
 
     <div class="content">
+      <!-- 安装向导 -->
+      <section class="panel" id="panel-wizard" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>安装向导</h2>
+            <p class="panel-sub">按步骤检查环境并完成配置；每一步都可以返回修改、跳到对应页面，或稍后再做</p>
+          </div>
+          <button id="btn-wizard-refresh" class="btn ghost" type="button">重新检测</button>
+        </div>
+        <div id="wizard-stepper" class="wizard-stepper"></div>
+        <div id="wizard-body" class="wizard-body"></div>
+      </section>
+
       <!-- 服务管理 -->
       <section class="panel" id="panel-services">
         <div class="panel-head">

@@ -1028,9 +1028,11 @@ async function checkDeps() {
     canAuto: Boolean(plan && pkexecOk),
     cmd: plan ? plan.ydotoolInstall.manual : 'Install ydotool',
   };
+  const audio = { ok: hasProgram('pw-record') };
   return {
     docker,
     ydotool,
+    audio,
     distro: { id: distro.id, name: distro.name, family: distro.family },
     user,
     busy: state.depsBusy,
@@ -1129,6 +1131,7 @@ function defaultConfig() {
     active: 'sherpa-asr',
     shortcut: { binding: DEFAULT_BINDING },
     inject: { restoreClipboard: true, method: 'auto' },
+    wizard: { completed: false },
     correct: { enabled: false },
     replacements: [],
     replacementsFuzzy: true,
@@ -1165,6 +1168,7 @@ function loadConfig() {
           );
           obj.inject = Object.assign({ restoreClipboard: true, method: 'auto' }, obj.inject || {});
           if (!INJECT_METHODS.includes(obj.inject.method)) obj.inject.method = 'auto';
+          obj.wizard = Object.assign({ completed: false }, obj.wizard || {});
           obj.correct = Object.assign({ enabled: false }, obj.correct || {});
           if (!Array.isArray(obj.replacements)) obj.replacements = [];
           if (typeof obj.replacementsFuzzy !== 'boolean') obj.replacementsFuzzy = true;
@@ -2555,6 +2559,7 @@ async function refreshStats() {
       shortcut: { installed: shortcutInstalled, binding: shortcutBinding },
       inject: { restoreClipboard: !cfg.inject || cfg.inject.restoreClipboard !== false, method: injectMethod(), tuximPresent: Boolean(state.tuximPresent) },
       correct: { enabled: Boolean(cfg.correct && cfg.correct.enabled) },
+      wizard: { completed: Boolean(cfg.wizard && cfg.wizard.completed) },
       autostart: { enabled: autostartEnabled() },
       history: historyForUI(),
       replacementsText: replacementsToText(cfg.replacements),
@@ -3848,6 +3853,14 @@ function saveReplacements(text) {
   syncHotwordsFile().catch(logErr);
 }
 
+function finishWizard() {
+  if (!state.config) return;
+  state.config.wizard = { completed: true, completedAt: Date.now() };
+  saveConfig();
+  sendToUI({ type: 'toast', text: '安装向导已完成，随时可以从侧栏再次打开' });
+  refreshStats().catch(logErr);
+}
+
 function openExternalUrl(url) {
   const u = String(url || '');
   if (!/^https?:\/\//.test(u)) return;
@@ -4062,6 +4075,9 @@ function handleMessage(raw, view) {
       break;
     case 'open-url':
       openExternalUrl(String(msg.url || ''));
+      break;
+    case 'wizard:finish':
+      finishWizard();
       break;
     case 'history:clear':
       clearHistory();

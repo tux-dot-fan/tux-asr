@@ -74,6 +74,10 @@
 |---|---|
 | ![Downloads page](docs/screenshots/en/11-downloads.png) | ![下载管理](docs/screenshots/11-downloads.png) |
 
+| Setup wizard (first item in the sidebar) | Chinese UI (same page) |
+|---|---|
+| ![Setup wizard](docs/screenshots/en/12-wizard.png) | ![安装向导](docs/screenshots/12-wizard.png) |
+
 > Screenshots are UI mock-ups with sample data; real servers, models and numbers depend on your machine.
 
 **History** — every transcript is stored locally and can be copied or injected again:
@@ -100,6 +104,11 @@ The sidebar's **ASR engine** page combines what used to be separate Containers a
 - `ydotool` is a separate, non-blocking banner ("does not affect recognition"): without it transcripts only go to the clipboard
 - The sidebar status pill names the problem directly (`Docker not installed` / `Docker not running` / `No Docker permission` / `Compose plugin missing`) instead of just showing the service as stopped
 - On distros the app does not recognise (or without `pkexec`) the button is hidden and only the copyable manual command is shown
+
+**Setup wizard** (first item in the sidebar): a 5-step guide — Dependencies → Speech recognition → AI correction (optional) → Shortcut & injection → Finish.
+- It only **checks status and links to the existing pages**: model selection / download opens the Model library dialog, installing or starting the service jumps to the ASR Engine page, AI correction options jump to the AI correction page and its cloud / local model dialogs, shortcut & injection options jump to the Shortcut / Overlay page. Nothing is implemented twice — downloads, progress, editing and logs stay in their usual places (progress is also visible on the Downloads page).
+- Every step can be revisited: the step chips are clickable, every step has Back, optional steps offer Later / Not now, and the orange dot on the sidebar item stays until you click "Finish wizard" (`config.wizard.completed`). First launch with a fresh config opens the wizard automatically; existing users keep their config and can open it any time.
+- Detection covers Docker (4 stages), `pw-record`, `tux-im` (D-Bus presence), `ydotool`, installed model / running service, AI active model + auto-correct, registered shortcut, injection method and autostart; missing items show direct existing actions (install Docker / ydotool, copy manual command) or a jump button.
 
 **Containers**
 - **ASR service** card: one card with a service dropdown (multiple services with their own port / container / image / directory), start / stop / install / uninstall buttons and resource stats; "+ Add service" expands the name + port form → creates an instance under `~/.local/share/asr-app/services/<id>` (from `template/`)
@@ -235,16 +244,16 @@ Prebuilt packages for every release (built by CI, no compiling): **.deb**, **.rp
 
 ```bash
 # Debian 13+ / Ubuntu 24.04+ / Mint 22 / Pop!_OS
-sudo apt install ./tux-asr_1.3.0-1_all.deb
+sudo apt install ./tux-asr_1.4.0-1_all.deb
 
 # Fedora 39+ / openSUSE
-sudo dnf install ./tux-asr-1.3.0-1.fc44.noarch.rpm
+sudo dnf install ./tux-asr-1.4.0-1.fc44.noarch.rpm
 
 # Arch Linux
-sudo pacman -U tux-asr-1.3.0-1-any.pkg.tar.zst
+sudo pacman -U tux-asr-1.4.0-1-any.pkg.tar.zst
 
 # Any other distro / no root
-tar -xzf tux-asr-1.3.0.tar.gz && cd tux-asr-1.3.0 && ./launch.sh
+tar -xzf tux-asr-1.4.0.tar.gz && cd tux-asr-1.4.0 && ./launch.sh
 ```
 
 The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and the app-menu entry; after installing, open **ASR Voice Input** from the menu.
@@ -259,7 +268,7 @@ The package installs `/usr/bin/tux-asr`, the payload in `/usr/lib/tux-asr` and t
 
 ### Why the ~181 KB package is an advantage
 
-The `.deb` is **181 KB** (`tux-asr_1.3.0-1_all.deb`), the `.rpm` 188 KB, the Arch package 177 KB. Not because it is crippled — because it bundles **nothing**:
+The `.deb` is **181 KB** (`tux-asr_1.4.0-1_all.deb`), the `.rpm` 188 KB, the Arch package 177 KB. Not because it is crippled — because it bundles **nothing**:
 
 - GTK 4, WebKitGTK 6.0, libadwaita, GJS, PipeWire, `curl`, `notify-send` are declared as `Depends` and installed **from your distro**, already matching the desktop session you are running. The app can never ship a second GTK or WebKit that fights with the system one.
 - The ASR engine (sherpa-onnx) lives in a Docker image and the models (80–375 MB each) are downloaded on demand when you press *Install environment*.
@@ -267,7 +276,7 @@ The `.deb` is **181 KB** (`tux-asr_1.3.0-1_all.deb`), the `.rpm` 188 KB, the Arc
 
 What that buys you:
 
-1. **One file per distro family, not per release.** `tux-asr_1.3.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
+1. **One file per distro family, not per release.** `tux-asr_1.4.0-1_all.deb` is the *only* Ubuntu/Debian package — there is no "24.04 build" vs "26.04 build" to pick. `apt` resolves the correct GTK/WebKit/libadwaita builds from your archive (we only pin `gjs >= 1.72` and `libadwaita >= 1.4`, the two APIs we actually need), so the same download installs on Debian 13, Debian 14, Ubuntu 24.04, Ubuntu 26.04, Mint 22 or Pop!_OS.
 2. **No bundled runtime, no security lag.** When your distro patches WebKitGTK for a CVE, this app picks the fix up automatically. A bundled copy (AppImage/Flatpak) would keep shipping the old WebKit for months.
 3. **Install, upgrade and remove in milliseconds** — no 200–300 MB download for users who already run a GNOME desktop, and if something is missing `apt` / `dnf` / `pacman` tells you the exact package name up front instead of the app failing at startup.
 4. **Easy to audit and verify:** `dpkg-deb -c` lists 20 small files, the whole payload is plain text (JS/HTML/CSS) plus two template files, and every release publishes `SHA256SUMS`.
